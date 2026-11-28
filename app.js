@@ -183,6 +183,16 @@
     horizontal: ['Horizontal', 'Horizontal'],
     close: ['Schließen', 'Close'],
     cancel: ['Abbrechen', 'Cancel'],
+    /* Accordion (Rechner-Tab) + Effekt-Anzeige */
+    ammoPanel: ['Munition & Vergleich', 'Ammo & compare'],
+    accordionCollapse: ['Abschnitt zuklappen', 'Collapse section'],
+    accordionExpand: ['Abschnitt aufklappen', 'Expand section'],
+    deltaEffect: ['Δ Effekt', 'Δ Effect'],
+    effectCoriolis: ['Coriolis', 'Coriolis'],
+    effectEotvos: ['Eötvös', 'Eötvös'],
+    effectSpinDrift: ['Spin Drift', 'Spin drift'],
+    effectTooltip: ['Dieser Wert beinhaltet ', 'This value includes '],
+    effectSeriesLabel: ['nur ', 'with '],
     save: ['Speichern', 'Save'],
     delete: ['Löschen', 'Delete'],
     edit: ['Editieren', 'Edit'],
@@ -848,6 +858,57 @@
       '<span class="switch"><input type="checkbox" data-field="' + field + '"' + (checked ? ' checked' : '') + '><span class="slider"></span></span></label>';
   }
 
+  /* --------------------------------------------------------------------------
+   * Accordion (Rechner-Tab): einklappbare Sektionen mit persistiertem Zustand.
+   * Key: sniperAccordionState — JSON {ammo, env, setup, results}, Wert = true
+   * wenn zugeklappt (collapsed). Bestehende Keys werden nie geloescht.
+   * Mobile (<600px): nur "Umgebung & Wetter" standardmäßig offen.
+   * ------------------------------------------------------------------------*/
+  var ACC_KEY = 'sniperAccordionState';
+  function accDefaults() {
+    var mobile = window.matchMedia && window.matchMedia('(max-width: 600px)').matches;
+    return { ammo: mobile, env: false, setup: mobile, results: true };
+  }
+  function loadAccordionState() {
+    var stt = accDefaults();
+    try {
+      var raw = localStorage.getItem(ACC_KEY);
+      if (raw) {
+        var p = JSON.parse(raw);
+        if (p && typeof p === 'object') {
+          ['ammo', 'env', 'setup', 'results'].forEach(function (k) {
+            if (typeof p[k] === 'boolean') stt[k] = p[k];
+          });
+        }
+      }
+    } catch (e) {}
+    return stt;
+  }
+  function saveAccordionState(stt) {
+    try { localStorage.setItem(ACC_KEY, JSON.stringify(stt)); } catch (e) {}
+  }
+  function accordionHtml(key, title, inner) {
+    var collapsed = !!loadAccordionState()[key];
+    return '<section class="accordion card' + (collapsed ? ' collapsed' : '') + '" data-acc="' + key + '">' +
+      '<button type="button" class="accordion-header" data-action="accordion-toggle" data-acc="' + key + '"' +
+      ' aria-expanded="' + (collapsed ? 'false' : 'true') + '">' +
+      '<span class="accordion-title">' + esc(title) + '</span>' +
+      '<span class="accordion-chevron" aria-hidden="true">▼</span></button>' +
+      '<div class="accordion-body"><div class="accordion-inner">' + inner + '</div></div></section>';
+  }
+  function toggleAccordion(el) {
+    var key = el.getAttribute('data-acc');
+    var card = el.closest ? el.closest('.accordion') : null;
+    if (!card || !key) return;
+    var collapsed = !card.classList.contains('collapsed');
+    card.classList.toggle('collapsed', collapsed);
+    var hdr = card.querySelector('.accordion-header');
+    if (hdr) hdr.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    var stt = loadAccordionState();
+    stt[key] = collapsed;
+    saveAccordionState(stt);
+  }
+
   /* Rechner-Sektion: Munitionswahl, Umgebung, Setup, Ergebnisse. */
   function renderCalcSection() {
     var sec = document.getElementById('sec-calc');
@@ -858,7 +919,7 @@
       return;
     }
     sec.innerHTML =
-      '<div class="card ammo-panel">' +
+      accordionHtml('ammo', t('ammoPanel'),
         '<div class="segmented" role="tablist">' +
           '<button class="seg-btn' + (state.weaponType === 'long' ? ' active' : '') + '" data-action="weapon-type" data-type="long">' + esc(t('tabLong')) + '</button>' +
           '<button class="seg-btn' + (state.weaponType === 'short' ? ' active' : '') + '" data-action="weapon-type" data-type="short">' + esc(t('tabShort')) + '</button>' +
