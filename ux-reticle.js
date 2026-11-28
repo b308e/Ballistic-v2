@@ -42,8 +42,9 @@
       /* Drop-Konvention: Die Tabelle notiert den Fall oft als Betrag (positiv).
          Physikalisch zeigt dropCm nach unten. Wir normalisieren hier auf den
          Betrag und stellen die korrekte Richtung erst im Renderer her
-         (impactY = cy - |drop|*ppm, holdY = cy + |drop|*ppm). So liegt der
-         grüne Treffpunkt bei jeder Distanz > 0 unterhalb des amber Haltepunkts. */
+         (impactY = cy + |drop|*ppm, holdY = cy - |drop|*ppm; Canvas-Y zeigt
+         nach unten). So liegt der grüne Treffpunkt bei jeder Distanz > 0
+         unterhalb des amber Haltepunkts – nie darüber. */
       if (d !== null && dr !== null) out.push({ d: d, drop: Math.abs(dr), drift: wi || 0 });
     }
     return out;
@@ -257,11 +258,13 @@
        hohem Drop im sichtbaren Bereich bleibt. */
     var hMil = sol ? (S.hCm * 10) / sol.d : (S.hCm * 10) / 300;
     var hPx = Math.max(3, hMil * ppm);
-    /* Silhouette gegenlaeufig zum Szenenversatz: erhoeht man sceneOffsetMil,
-       wandert die Szene (Boden/Horizont) nach unten und das Ziel relativ dazu
-       nach oben – so bleibt der Haltepunkt (amber, oberhalb des Kreuzes) bei
-       grossen Distanzen im sichtbaren Bereich. */
-    var aimY = cy - offPx;              // Aim-Punkt = Kreuz − Szenenversatz
+    /* Silhouette folgt dem Szenenversatz: erhoehht man sceneOffsetMil, wandern
+       Boden/Horizont UND Ziel gemeinsam nach unten. Da der amber Haltepunkt
+       physikalisch OBEN (cy - dropMil*ppm) liegt, laesst sich die Szene so
+       stufenlos vertikal verschieben, ohne dass die Ballistik selbst
+       veraendert wird – der Haltepunkt bleibt bei hohen Distanzen im
+       sichtbaren Bereich der Silhouette. */
+    var aimY = cy + offPx;              // Aim-Punkt = Kreuz + Szenenversatz (konsistent zu Hold/Impact)
     var topY = aimY - hPx * 0.55;       // Oberkante des Ziels
     var baseY = topY + hPx;             // Unterkante des Ziels
     ctx.fillStyle = cssVar('--text-dim', '#9db0c3');
@@ -319,14 +322,15 @@
     /* Marker */
     if (sol) {
       /* Vorzeichen-Konvention: dropCm in der Tabelle ist negativ (Treffpunkt
-         unter der Visierlinie). Canvas-Y zeigt nach unten (Y+ = tiefer), daher
-         wird der Betrag des Drops SUBTRAHIERT:
-           impactY = cy - |dropMil| * ppm   -> gruen liegt UNTEN
-           holdY   = cy + |dropMil| * ppm   -> amber Haltepunkt liegt OBEN.
-         Akzeptanzkriterium: bei jeder Distanz > 0 liegt der grüne Punkt
-         unterhalb (oder auf Höhe) des amber Punkts – nie darüber. */
+         unter der Visierlinie); rows() normalisiert auf den Betrag. Canvas-Y
+         zeigt nach unten (Y+ = tiefer), daher wird der Drop-BETAG ADDIERT:
+           impactY = cy + |dropMil| * ppm   -> gruen liegt UNTEN (Schwerkraft)
+           holdY   = cy - |dropMil| * ppm   -> amber Haltepunkt liegt OBEN
+         (oberhalb des Zielpunkts, weil man tiefer ansetzt, um hoeher zu
+         treffen). Akzeptanzkriterium: bei jeder Distanz > 0 liegt der grüne
+         Punkt unterhalb (oder auf Höhe) des amber Punkts – nie darüber. */
       var dropMag = Math.abs(sol.dropMil);
-      var ix = cx + sol.windMil * ppm, iy = cy - dropMag * ppm + offPx;
+      var ix = cx + sol.windMil * ppm, iy = cy + dropMag * ppm + offPx;
       if (S.mode === 'dial') { ix = cx; iy = cy + offPx; }
 
       /* Semantische Canvas-Labels: farbig unterlegte Text-Badges direkt
@@ -361,7 +365,7 @@
       ctx.beginPath(); ctx.arc(ix, iy, 8, 0, Math.PI * 2); ctx.stroke();
       markerLabel(L('TREFFPUNKT', 'IMPACT'), cssVar('--green', '#38d39f'), ix, iy);
       if (S.mode === 'hold') {
-        var hx = cx - sol.windMil * ppm, hy = cy + dropMag * ppm + offPx;
+        var hx = cx - sol.windMil * ppm, hy = cy - dropMag * ppm + offPx;
         ctx.setLineDash([4, 4]); ctx.strokeStyle = 'rgba(245,165,36,0.6)';
         ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(hx, hy); ctx.stroke(); ctx.setLineDash([]);
         ctx.fillStyle = cssVar('--amber', '#f5a524');
@@ -471,16 +475,19 @@
 
   /* --- Lifecycle ---------------------------------------------------------- */
   var pending = false;
+  function flush() {
+    pending = false;
+    mount();
+    if (canvas && !canvas.isConnected) canvas = null;
+    if (canvas) { syncControls(); draw(); }
+  }
   function schedule() {
     if (pending) return;
     pending = true;
-    requestAnimationFrame(function () {
-      pending = false;
-      mount();
-      if (canvas && !canvas.isConnected) canvas = null;
-      if (canvas) { syncControls(); draw(); }
-    });
+    requestAnimationFrame(flush);
   }
+  window.SniperReticle = { redraw: function () { flush(); }, state: S };
+
   new MutationObserver(schedule).observe(document.getElementById('app') || document.body, { childList: true, subtree: true });
   window.addEventListener('resize', function () { draw(); });
   schedule();

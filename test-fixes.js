@@ -1,3 +1,4 @@
+(async()=>{
 /* Headless-Tests: Prio1-Fixes (Vector-Orientierung, Labels, Szenenversatz, Sensor) */
 const fs = require('fs');
 const path = require('path');
@@ -23,6 +24,15 @@ window.requestAnimationFrame = cb => setTimeout(() => cb(Date.now()), 16);
 window.cancelAnimationFrame = id => clearTimeout(id);
 window.MutationObserver = window.MutationObserver || class { observe(){} disconnect(){} };
 
+/* Bare-Globals fuer window.eval-Code in Node exponieren */
+global.MutationObserver = window.MutationObserver;
+global.getComputedStyle = window.getComputedStyle.bind(window);
+global.localStorage = window.localStorage;
+global.requestAnimationFrame = window.requestAnimationFrame;
+global.cancelAnimationFrame = window.cancelAnimationFrame;
+global.ResizeObserver = window.ResizeObserver;
+global.navigator = window.navigator;
+
 /* Canvas-Aufzeichnung: alle fill/stroke-Positionen + fillText mitloggen */
 const CanvasLib = require('canvas');
 let drawn = [];
@@ -43,6 +53,7 @@ Object.defineProperty(window.HTMLElement.prototype, 'clientHeight', { get() { re
 const evalIn = code => window.eval(code);
 evalIn(fs.readFileSync(path.join(__dirname, 'ux-reticle.js'), 'utf8'));
 evalIn(fs.readFileSync(path.join(__dirname, 'ux-advanced.js'), 'utf8'));
+await new Promise(r => setTimeout(r, 120));
 
 let pass = 0, fail = 0;
 function check(name, cond, info) { if (cond) { pass++; console.log('PASS:', name); } else { fail++; console.log('FAIL:', name, info || ''); } }
@@ -118,3 +129,5 @@ check('overlay closed', !document.getElementById('ux-sensor'));
 
 console.log('\nRESULT:', pass, 'passed,', fail, 'failed');
 process.exit(fail ? 1 : 0);
+
+})();

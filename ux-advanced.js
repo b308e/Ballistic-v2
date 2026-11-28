@@ -16,6 +16,7 @@
   window.__sniperUxMounted = true;
 
   var UX_KEY = 'sniperUx.v1';
+  var TILT_ZERO_KEY = 'sniperTiltZero'; /* Legacy-Key: dient nur der Migration */
   var prefs = { sensorSecs: 5, tiltZero: 0 };
   try {
     var raw = localStorage.getItem(UX_KEY);
@@ -28,6 +29,13 @@
         var tz = parseFloat(String(p.tiltZero).replace(',', '.'));
         if (isFinite(tz)) prefs.tiltZero = Math.max(-60, Math.min(60, tz));
       }
+    }
+    /* Migration/Fallback: falls eine fruehere Version die Nullung unter dem
+       Einzel-Key 'sniperTiltZero' gespeichert hat und sniperUx.v1 noch keinen
+       tiltZero enthielt -> Wert uebernehmen und in sniperUx.v1 persistieren. */
+    if (!raw || !isFinite(parseFloat(String((JSON.parse(raw) || {}).tiltZero)))) {
+      var legacy = parseFloat(String(localStorage.getItem(TILT_ZERO_KEY) || '').replace(',', '.'));
+      if (isFinite(legacy)) { prefs.tiltZero = Math.max(-60, Math.min(60, legacy)); savePrefs(); }
     }
   } catch (e) {}
   function savePrefs() { try { localStorage.setItem(UX_KEY, JSON.stringify(prefs)); } catch (e) {} }
@@ -813,10 +821,13 @@
       }
     }
 
-    /* 1) Insecure Origin: Sensoren sind browserseitig gesperrt -> Toast statt
-          stummem Abbruch, Overlay bleibt mit manuellem Fallback nutzbar. */
+    /* 1) Insecure Origin (file:// oder HTTP): Sensoren sind browserseitig
+          gesperrt -> expliziter Toast "HTTPS oder localhost" statt stummem
+          Abbruch; Overlay bleibt mit sofort aktivem manuellem Fallback offen. */
     if (!secureOrigin()) {
-      manualFallback(L('Sensoren benötigen HTTPS – Wert manuell eingeben.', 'Sensors require HTTPS – enter value manually.'));
+      var insecureMsg = L('Sensoren benötigen HTTPS oder localhost – Wert manuell eingeben.', 'Sensors require HTTPS or localhost – enter value manually.');
+      manualFallback(insecureMsg);
+      toast(L('Sensoren benötigen HTTPS oder localhost.', 'Sensors require HTTPS or localhost.'));
       return;
     }
 
