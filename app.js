@@ -867,7 +867,9 @@
   var ACC_KEY = 'sniperAccordionState';
   function accDefaults() {
     var mobile = window.matchMedia && window.matchMedia('(max-width: 600px)').matches;
-    return { ammo: mobile, env: false, setup: mobile, results: true };
+    /* true = zugeklappt. Desktop: env+setup offen, results zu.
+       Mobile (<600px): nur "Umgebung & Wetter" offen. */
+    return { ammo: true, env: false, setup: mobile, results: true };
   }
   function loadAccordionState() {
     var stt = accDefaults();
@@ -926,9 +928,9 @@
         '</div>' +
         '<div class="ammo-selects" id="ammo-selects"></div>' +
         '<div class="compare-row">' + toggleHtml(t('compare'), 'compareOn', state.compareOn) + '</div>' +
-        '<div id="compare-selects"></div>' +
-      '</div>' +
-      '<div class="card env-panel"><h3>' + esc(t('env')) + '</h3>' +
+        '<div id="compare-selects"></div>'
+      ) +
+      accordionHtml('env', t('env'),
         '<div class="field-grid">' +
           fieldHtml(t('temperature'), 'env.tempC', state.env.tempC, { step: '0.5' }) +
           fieldHtml(t('pressure'), 'env.pressureHpa', state.env.pressureHpa, { step: '0.5', topic: 'densityalt' }) +
@@ -951,9 +953,9 @@
           '<button class="btn" data-action="weather">☁ ' + esc(t('fetchWeather')) + '</button>' +
           '<button class="btn" data-action="sensor"' + (state.sensorRunning ? ' disabled' : '') + '>🧭 ' + esc(state.sensorRunning ? t('sensorRunning') : t('sensorSnapshot')) + '</button>' +
         '</div>' +
-        '<div id="weather-card"></div><div id="sensor-card"></div>' +
-      '</div>' +
-      '<div class="card shot-panel"><h3>' + esc(t('shotSetup')) + '</h3>' +
+        '<div id="weather-card"></div><div id="sensor-card"></div>'
+      ) +
+      accordionHtml('setup', t('shotSetup'),
         '<div class="field-grid">' +
           fieldHtml(t('zero') + ' (' + distUnit() + ')', 'shot.zeroDisplay', zeroDisplay(), { step: '5', min: 5, topic: 'zero', placeholder: String(defaultZero(state.weaponType)) }) +
           fieldHtml(t('sightHeight'), 'shot.sightHeightCm', state.shot.sightHeightCm, { step: '0.5', min: 0, placeholder: String(defaultSight(state.weaponType)) }) +
@@ -969,9 +971,9 @@
           toggleHtml(t('spinDrift'), 'env.enableSpinDrift', state.env.enableSpinDrift, 'spindrift') +
           (state.weaponType === 'long' ? toggleHtml(t('extendedRange'), 'shot.extended', state.shot.extended) : '') +
           (state.weaponType === 'short' ? toggleHtml(t('show25'), 'shot.show25', state.shot.show25) : '') +
-        '</div>' +
-      '</div>' +
-      '<div id="results" class="results"></div>';
+        '</div>'
+      ) +
+      accordionHtml('results', t('results'), '<div id="results" class="results"></div>');
     renderAmmoSelects();
     renderCompareSelects();
     renderWeatherCard();
@@ -1523,6 +1525,7 @@
         break;
       }
       case 'lexicon': openLexicon(el.getAttribute('data-topic') || 'bc'); break;
+      case 'accordion-toggle': toggleAccordion(el); break;
       case 'modal-close': closeModal(); break;
       case 'edit-loading': openLoadingEditor(el.getAttribute('data-type'), el.getAttribute('data-caliber'), el.getAttribute('data-name')); break;
       case 'save-override': saveOverride(el.getAttribute('data-type'), el.getAttribute('data-caliber'), el.getAttribute('data-name')); break;
