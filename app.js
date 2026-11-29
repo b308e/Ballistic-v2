@@ -37,6 +37,19 @@
     view: ['Ansicht', 'View'],
     viewFull: ['PC / Tablet', 'PC / Tablet'],
     viewCompact: ['Smartphone kompakt', 'Phone compact'],
+    /* Batch 3, Task 2: Viewport-Simulation (Key: sniperViewportMode) */
+    viewportSim: ['Gerätebreite simulieren', 'Simulate device width'],
+    vpAuto: ['Auto (volle Breite)', 'Auto (full width)'],
+    vpDesktop: ['Desktop (1920px)', 'Desktop (1920px)'],
+    vpTablet: ['Tablet (768px)', 'Tablet (768px)'],
+    vpMobile: ['Mobile (375px)', 'Mobile (375px)'],
+    vpFixedHint: ['Begrenzte Ansicht aktiv: Der Inhalt ist auf die gewählte Gerätebreite begrenzt und zentriert (Rahmen + Schatten als Hinweis). „Auto“ nutzt wieder die volle Fensterbreite.', 'Limited view active: content is constrained to the selected device width and centered (frame + shadow as indicator). “Auto” uses the full window width again.'],
+    /* Batch 3, Task 3: Vergleichskarten */
+    cmpName: ['Patrone', 'Cartridge'],
+    cmpV0: ['V0', 'V0'],
+    cmpDrop100: ['Drop @ 100 m', 'Drop @ 100 m'],
+    cmpWind100: ['Wind @ 100 m', 'Wind @ 100 m'],
+    cmpNoCalc: ['Keine Berechnung möglich (BC/V0 fehlen in der DB). Referenzwerte siehe Rechner-Tab.', 'No computation possible (BC/V0 missing in DB). See reference values in the calculator tab.'],
     tabLong: ['Langwaffen', 'Long guns'],
     tabShort: ['Kurzwaffen', 'Handguns'],
     caliber: ['Kaliber', 'Caliber'],
@@ -424,6 +437,10 @@
     sel: { long: { caliber: null, name: null }, short: { caliber: null, name: null } },
     compareOn: false,
     cmp: { type: 'long', caliber: null, name: null },
+    /* Batch 3, Task 2: Viewport-Simulation. Eigener Persistenz-Key
+       sniperViewportMode (kein Envelope), damit die Auswahl instant und ohne
+       App-Re-Render per CSS-Klassen-Toggle wirksam wird. */
+    viewportMode: 'auto',
     env: {
       tempC: 15, pressureHpa: 1013.25, humidityPct: 50, altitudeM: null,
       windSpeedMs: 0, windUnit: 'ms', windAngleDeg: 0,
@@ -527,6 +544,32 @@
       cur.fastRangeM = state.fast.rangeM;
       localStorage.setItem(UX_KEY, JSON.stringify(cur));
     } catch (e) {}
+  }
+
+  /* --------------------------------------------------------------------------
+   * Batch 3, Task 2: Viewport-Simulation. Persistenz unter dem expliziten Key
+   * sniperViewportMode (kein Envelope). Der Wechsel ist instant: Es wird nur
+   * eine CSS-Klasse am Root-Container gesetzt — kein Re-Render der App.
+   * ------------------------------------------------------------------------*/
+  var VIEWPORT_KEY = 'sniperViewportMode';
+  var VIEWPORT_WIDTHS = { auto: null, desktop: 1920, tablet: 768, mobile: 375 };
+  function loadViewportMode() {
+    try {
+      var v = localStorage.getItem(VIEWPORT_KEY);
+      if (v && Object.prototype.hasOwnProperty.call(VIEWPORT_WIDTHS, v)) state.viewportMode = v;
+      else state.viewportMode = 'auto';
+    } catch (e) { state.viewportMode = 'auto'; }
+  }
+  function applyViewportMode() {
+    if (!root) return;
+    var w = VIEWPORT_WIDTHS[state.viewportMode];
+    root.classList.toggle('vp-fixed', !!w);
+    if (w) root.style.setProperty('--vp-width', w + 'px');
+    else root.style.removeProperty('--vp-width');
+  }
+  function saveViewportMode() {
+    try { localStorage.setItem(VIEWPORT_KEY, state.viewportMode); } catch (e) {}
+    applyViewportMode(); /* instant: nur Klassen-Toggle, kein Re-Render */
   }
 
   var saveTimer = null;
