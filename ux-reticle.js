@@ -214,9 +214,18 @@
 
     var sol = solution();
     var cx = W / 2, cy = H / 2, R = Math.min(W, H) / 2 - 4;
-    var fovMil = 370 / S.mag;
+    /* ppm-Kalibrierung (Batch 3, Task 1 – Zielgroessen-Pruefung):
+       Referenzversion: fovMil = 370 / mag -> ppm = 2R / (370/mag).
+       Kontrolle der Formel hMil = hCm * 10 / dist_m (korrekt):
+       IPSC 45 cm auf 150 m = 3 mil; bei 25x und 370-mil-FOV(1x) faellt das
+       Ziel mit 3/(370/25) ≈ 20 % der Bildhoehe ins Raster – exakt das
+       Akzeptanzkriterium. Ein kleinerer FOV-Wert (z.B. 18 mil) wuerde das
+       Ziel um den Faktor ~20 zu gross skalieren. Deshalb bleibt der
+       Kalibrierwert 370; die Zielhoehen-Formel selbst ist unveraendert. */
+    var FOV_MIL_1X = 370;
+    var fovMil = FOV_MIL_1X / S.mag;
     var ppm = (R * 2) / fovMil;
-    var retPPM = S.ffp ? ppm : (R * 2) / (370 / 10);
+    var retPPM = S.ffp ? ppm : (R * 2) / (FOV_MIL_1X / 10);
     var swayX = 0, swayY = 0;
     if (S.sway && t) {
       swayX = Math.sin(t / 900) * ppm * 0.22 + Math.sin(t / 311) * ppm * 0.06;
