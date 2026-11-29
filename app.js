@@ -2202,6 +2202,20 @@
       return 'https://a.meteoblue.com/v1/current?lat=' + lat + '&lon=' + lon +
         '&mbl_key=' + encodeURIComponent(key || '');
     }
+    if (provider === 'met-no') {
+      /* MET Norway: kein API-Key noetig, nur User-Agent empfohlen. */
+      return 'https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=' +
+        encodeURIComponent(lat) + '&lon=' + encodeURIComponent(lon);
+    }
+    if (provider === 'nws') {
+      /* US National Weather Service (kostenlos, Punktauflösung). */
+      return 'https://api.weather.gov/points/' + lat + ',' + lon;
+    }
+    if (provider === 'brightsky') {
+      /* Bright Sky (DWD, nur Deutschland). */
+      return 'https://brightsky.dev/v1/measurements/nowcast-temperature?lat=' +
+        encodeURIComponent(lat) + '&lon=' + encodeURIComponent(lon);
+    }
     return 'https://api.open-meteo.com/v1/forecast?latitude=' + lat + '&longitude=' + lon +
       '&current=temperature_2m,relative_humidity_2m,surface_pressure,wind_speed_10m,wind_direction_10m&wind_speed_unit=ms';
   }
@@ -2222,6 +2236,23 @@
       if (!j || j.temperature == null) return null;
       w = { tempC: num(j.temperature), pressureHpa: num(j.pressure), humidityPct: num(j.humidity),
             windSpeedMs: num(j.wind_speed), windDirDeg: num(j.wind_direction) };
+    } else if (provider === 'met-no') {
+      /* Met-No compact: naechster Zeitstrahl mit instant details. */
+      var ts = j && j.properties && Array.isArray(j.properties.timeseries) ? j.properties.timeseries[0] : null;
+      var d = ts && ts.data && ts.data.instant ? ts.data.instant.details : null;
+      if (!d) return null;
+      w = { tempC: num(d.air_temperature),
+            pressureHpa: num(d.air_pressure_at_sea_level != null ? d.air_pressure_at_sea_level : d.surface_air_pressure),
+            humidityPct: num(d.relative_humidity), windSpeedMs: num(d.wind_speed), windDirDeg: num(d.wind_from_direction) };
+    } else if (provider === 'nws') {
+      /* NWS points-Antwort enthaelt nur die Forecast-URL — kein direkter Wert. */
+      return null;
+    } else if (provider === 'brightsky') {
+      /* Bright Sky nowcast-temperature: value in Kelvin. */
+      if (!j || !Array.isArray(j.measurements) || !j.measurements.length) return null;
+      var kelvin = num(j.measurements[0].value);
+      w = { tempC: kelvin !== null ? kelvin - 273.15 : null, pressureHpa: null, humidityPct: null,
+            windSpeedMs: null, windDirDeg: null };
     } else {
       var c = j && j.current;
       if (!c) return null;
@@ -2241,7 +2272,7 @@
       return Promise.reject(new Error('needs-key'));
     }
     var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 10000) : null;
+    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 5000) : null;
     return fetch(weatherUrlFor(provider, lat, lon, key), { cache: 'no-store', signal: ctrl ? ctrl.signal : undefined })
       .then(function (r) { if (!r.ok) throw new Error('http'); return r.json(); })
       .then(function (j) {
@@ -2270,25 +2301,79 @@
     persistSettings(); renderCalcSection(); renderFastSection();
   }
 
+  /* 10-Minuten-Wettercache (window._weatherCache): Schuetzt vor redundanten
+     API-Aufrufen und macht den Abruf auch bei langsamem Netz spurbar schnell.
+     Key ist auf 2 Nachkommastellen gerundete Koordinate + Provider. */
+  var WEATHER_CACHE_MS = 10 * 60 * 1000;
+  function weatherCacheGet(lat, lon) {
+    try {
+      var c = window._weatherCache;
+      if (!c || typeof c !== 'object') return null;
+      var key = Math.round(lat * 100) / 100 + ',' + Math.round(lon * 100) / 100;
+      var hit = c[key];
+      if (hit && hit.w && (Date.now() - hit.ts) < WEATHER_CACHE_MS) return hit;
+      if (hit) delete c[key];
+      return null;
+    } catch (e) { return null; }
+  }
+  function weatherCacheSet(lat, lon, w) {
+    try {
+      if (!window._weatherCache || typeof window._weatherCache !== 'object') window._weatherCache = {};
+      var key = Math.round(lat * 100) / 100 + ',' + Math.round(lon * 100) / 100;
+      window._weatherCache[key] = { ts: Date.now(), w: w };
+    } catch (e) { /* Speicher voll / kein Fenster: Cache ist optional */ }
+  }
+
+  /* Fallback-Kette: gewaehlter Provider -> Open-Meteo -> Met-No -> NWS -> Brightsky.
+     Jeder Sprung mit 5s-Timeout (in fetchWeatherFrom); regionale Dienste werden
+     nur fuer passende Koordinaten probiert. */
+  function weatherChainFor(provider, lat, lon) {
+    var chain = [];
+    function push(id) {
+      if (!id || chain.indexOf(id) !== -1) return;
+      if (providerNeedsKey(id) && !(state.weatherKeys[id] || '')) return;
+      if ((id === 'nws' || id === 'brightsky') && !providerApplicable(id, lat, lon)) return;
+      chain.push(id);
+    }
+    push(provider);
+    push('open-meteo');
+    push('met-no');
+    push('nws');
+    push('brightsky');
+    return chain;
+  }
+
   function fetchWeather() {
     var lat = num(state.env.latitudeDeg);
     var lon = num(state.gpsLon);
     if (lat === null || lon === null) { toast(t('gpsError')); return; }
+    /* Cache zuerst: frische Daten (< 10 min) ohne Netzschlag uebernehmen. */
+    var cached = weatherCacheGet(lat, lon);
+    if (cached) {
+      applyWeather(cached.w, lat, lon);
+      toast(t('weatherCacheHit').replace('%1', String(Math.max(1, Math.round((Date.now() - cached.ts) / 60000)))));
+      return;
+    }
     var provider = state.weatherProvider || 'open-meteo';
-    /* Key-basierter Dienst ohne Key: direkt transparent auf Open-Meteo. */
-    if (providerNeedsKey(provider) && !(state.weatherKeys[provider] || '')) provider = 'open-meteo';
-    fetchWeatherFrom(provider, lat, lon)
-      .then(function (w) { applyWeather(w, lat, lon); toast(t('weatherLoaded')); })
-      .catch(function () {
-        if (provider !== 'open-meteo') {
-          /* Fallback: gewaehlter Provider fehlgeschlagen -> automatisch Open-Meteo. */
-          fetchWeatherFrom('open-meteo', lat, lon)
-            .then(function (w) { applyWeather(w, lat, lon); toast(t('weatherFallback').replace('%1', providerLabel(provider))); })
-            .catch(function () { toast(t('weatherError')); });
+    var chain = weatherChainFor(provider, lat, lon);
+    if (!chain.length) { toast(t('weatherError')); return; }
+    var idx = 0;
+    function attempt(startedTs) {
+      if (idx >= chain.length) { toast(t('weatherError')); return; }
+      var p = chain[idx++];
+      fetchWeatherFrom(p, lat, lon).then(function (w) {
+        weatherCacheSet(lat, lon, w);
+        applyWeather(w, lat, lon);
+        if (p !== provider && startedTs !== undefined) {
+          toast(t('weatherFallback').replace('%1', providerLabel(provider)).replace('%2', providerLabel(p)));
         } else {
-          toast(t('weatherError'));
+          toast(t('weatherLoaded'));
         }
+      }, function () {
+        attempt(startedTs === undefined ? Date.now() : startedTs);
       });
+    }
+    attempt(undefined);
   }
 
   /* Kompass: 5 Messungen in 2 Sekunden, Kreismittelwert, Ampel 3°/8°. */
@@ -2669,16 +2754,16 @@
   /* --------------------------------------------------------------------------
    * Boot
    * ------------------------------------------------------------------------*/
-  function boot() {
-    root = document.getElementById('app');
-    if (!root || !B) {
-      // Ohne Engine kein Betrieb: sichtbare Fehlermeldung statt Absturz.
-      if (root) root.innerHTML = '<div class="db-error" role="alert">ballistics.js nicht geladen.</div>';
-      return;
-    }
-    restoreState();
+  /* Bootet die App, nachdem die Munitions-DBs robust (neu) geladen wurden.
+     Wird sowohl im Erfolgs- als auch im Fehlerpfad von loadDatabaseRobust
+     aufgerufen — bei Fehlern zeigt validateDatabases()/buildShell() die
+     DB-Fehlerkarte und ein Toast dokumentiert das Problem. */
+  function bootAfterDbLoad() {
     validateDatabases();
+    applyBcFallbackToDatabases(); /* BC-Fallback: fehlende BC aus Referenzkurve schaetzen */
+    loadViewportMode();            /* Viewport-Simulation: Persistenz laden ... */
     buildShell();
+    applyViewportMode();           /* ... und direkt nach dem Shell-Bau anwenden */
     root.addEventListener('click', onClick);
     root.addEventListener('change', onChange);
     root.addEventListener('input', onInput);
@@ -2703,6 +2788,39 @@
         navigator.serviceWorker.register('./sw.js').catch(function () { /* offline-Cache optional */ });
       });
     }
+  }
+
+  /* Eigentlicher Boot: Engine-Prüfung, State-Recovery, danach robuste DB-
+     Nachlaeufe über fetch (loadDatabaseRobust) VOR validateDatabases(). Die
+     <script>-Tags in index.html bleiben als Offline-/Sicherheitsnetz erhalten
+     (mit onerror-Hinweis); der Robust-Lader ueberschreibt die Fenster-Variablen
+     mit reparierten, getrimmten Daten. Bei Ladefehlern bricht nichts ab: Es gibt
+     einen Toast und — falls die Tags ebenfalls fehlschlugen — die DB-Fehlerkarte. */
+  function boot() {
+    root = document.getElementById('app');
+    if (!root || !B) {
+      // Ohne Engine kein Betrieb: sichtbare Fehlermeldung statt Absturz.
+      if (root) root.innerHTML = '<div class="db-error" role="alert">ballistics.js nicht geladen.</div>';
+      return;
+    }
+    restoreState();
+    /* Bluetooth-Modul (ux-bluetooth.js) fuehrt einen Nachlauf aus: Es fuellt
+       #bt-settings und haengt das Dashboard-Badge ein, sobald die Shell steht. */
+    try { if (typeof window.UXBluetooth !== 'undefined' && window.UXBluetooth.runOnBoot) window.UXBluetooth.runOnBoot(); } catch (e) {}
+    var dbJobs = [
+      loadDatabaseRobust('ammo-db-long.js', ['AMMO_DB_LONG', 'CALIBER_META_LONG', 'AMMO_DB_VERSION_LONG']),
+      loadDatabaseRobust('ammo-db-short.js', ['AMMO_DB_SHORT', 'CALIBER_META_SHORT', 'AMMO_DB_VERSION_SHORT'])
+    ];
+    Promise.all(dbJobs.map(function (p) { return p.catch(function (err) { return err; }); }))
+      .then(function (results) {
+        var errors = results.filter(function (r) { return r instanceof Error; });
+        if (errors.length) {
+          toast(t('dbLoadErrorToast').replace('%1', errors.map(function (e) { return e.message || String(e); }).join(', ')));
+        } else if (state.dbSyntaxError) {
+          toast(t('dbRepairedToast'));
+        }
+        bootAfterDbLoad();
+      });
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
