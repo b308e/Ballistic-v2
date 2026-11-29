@@ -626,9 +626,17 @@
    * ------------------------------------------------------------------------*/
   function dbRepairSource(srcText) {
     var out = String(srcText);
-    /* Ungueltige Keys wie "distance s" / "dstance s" -> "distances". */
+    /* 1. Schluessel mit Trailling-/Lead-Spaces trimmen ('name  ': -> 'name':).
+       Das Lookahead verhindert, dass Strings mit ": im Inhalt getroffen werden. */
+    out = out.replace(/(['"])((?:\\.|(?!\1)[^\\])*)[ \t]+\1(\s*:)/g, '$1$2$1$3');
+    out = out.replace(/(['"])[ \t]+((?:\\.|(?!\1)[^\\])*)\1(\s*:)/g, '$1$2$1$3');
+    /* 2. Ungueltige Keys wie "distance s" / "dstance s" -> "distances". */
     out = out.replace(/(['"])\s*distance\s+s\s*\1\s*:/gi, "'distances':");
     out = out.replace(/(['"])\s*d(?:i)?stance\s+s\s*\1\s*:/gi, "'distances':");
+    /* 3. sourceUrl-Werte: Leerzeichen in der URL URL-codieren (%20). */
+    out = out.replace(/(sourceUrl\s*:\s*")([^"\r\n]*)(")/g, function (m0, a, url, b) {
+      return a + url.replace(/[ \t]+/g, '%20') + b;
+    });
     return out;
   }
 
