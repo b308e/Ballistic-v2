@@ -239,6 +239,13 @@
     weatherApiKeyHint: ['Key wird nur lokal im Browser gespeichert.', 'The key is stored locally in your browser only.'],
     weatherProviderSaved: ['Wetterdienst gespeichert.', 'Weather provider saved.'],
     weatherFallback: ['%1 fehlgeschlagen – Fallback erfolgreich über %2.', '%1 failed — fell back successfully via %2.'],
+    /* Batch 3: DB-Robustheit, Viewport-Simulation, Wetterkette, Vergleich */
+    dbRepairedToast: ['Munitions-DB repariert geladen (Syntax bereinigt).', 'Ammo DB loaded in repaired form (syntax cleaned).'],
+    dbLoadErrorToast: ['Datenbank-Fehler: %1', 'Database error: %1'],
+    weatherCacheHit: ['Wetter aus Cache (%1 Min.) übernommen.', 'Weather served from cache (%1 min ago).'],
+    cmpAddCartridge: ['Weitere Patrone vergleichen', 'Compare another cartridge'],
+    cmpRemove: ['Entfernen', 'Remove'],
+    btBadgeTitle: ['Verbundenes Bluetooth-Sensorik-Gerät', 'Connected Bluetooth sensor device'],
     weatherNeedsKey: ['%1 benötigt einen API-Key (Einstellungen).', '%1 requires an API key (settings).'],
     /* --- Bluetooth (Tasks 5/6: Polar H10 + Kestrel, Schluessel sniperBtPolarMac) --- */
     btSection: ['Bluetooth-Geräte', 'Bluetooth devices'],
@@ -453,7 +460,9 @@
     weaponType: 'long',
     sel: { long: { caliber: null, name: null }, short: { caliber: null, name: null } },
     compareOn: false,
-    cmp: { type: 'long', caliber: null, name: null },
+    /* Vergleich: bis zu 3 Zusatzpatronen (cmp[0] ist der klassische Slot B,
+       cmp[1..2] die erweiterten Slots — abwaertskompatibel persistiert). */
+    cmp: [{ type: 'long', caliber: null, name: null }, null, null],
     /* Viewport-Simulation (Task 3). Eigener Persistenz-Key
        sniperViewportMode (kein Envelope), damit die Auswahl instant und ohne
        App-Re-Render per CSS-Klassen-Toggle wirksam wird. */
@@ -793,7 +802,13 @@
         if (d[k] != null) state[k] = d[k];
       });
       if (d.sel) state.sel = Object.assign(state.sel, d.sel);
-      if (d.cmp) state.cmp = Object.assign(state.cmp, d.cmp);
+      /* Vergleich: alte Envelope-Form (ein Objekt) -> Slot 0, neue Form Array. */
+      if (Array.isArray(d.cmp)) {
+        state.cmp = [d.cmp[0] || null, d.cmp[1] || null, d.cmp[2] || null];
+        if (!state.cmp[0]) state.cmp[0] = { type: 'long', caliber: null, name: null };
+      } else if (d.cmp && typeof d.cmp === 'object') {
+        state.cmp[0] = Object.assign({ type: 'long', caliber: null, name: null }, d.cmp);
+      }
       if (d.env) state.env = Object.assign(state.env, d.env);
       if (d.shot) state.shot = Object.assign(state.shot, d.shot);
     }
@@ -1717,14 +1732,67 @@
     var box = document.getElementById('compare-selects');
     if (!box || !state.dbOk) return;
     if (!state.compareOn) { box.innerHTML = ''; return; }
-    var sel = resolveSelection(state.cmp.type, state.cmp);
-    var cals = calibersOf(state.cmp.type);
-    box.innerHTML = '<div class="compare-box"><span class="field-label">' + esc(t('compareWith')) + '</span>' +
-      selectHtml('cmp.type', [{ value: 'long', label: t('tabLong') }, { value: 'short', label: t('tabShort') }], state.cmp.type) +
-      selectHtml('cmp.caliber', cals.map(function (c) { return { value: c, label: c }; }), sel ? sel.caliber : '') +
-      selectHtml('cmp.loading', (sel ? sel.list : []).map(function (l, i) {
-        return { value: i, label: l.entry.n + (l.entry.generic === true ? ' · ' + t('genericBadge') : '') };
-      }), sel ? sel.index : 0) + '</div>';
+    var html = '';
+    /* Bis zu 3 Vergleichsslots: Slot 0 = klassische Patrone B, Slots 1-2 leer
+       startbar ueber "Weitere Patrone vergleichen". */
+    for (var slot = 0; slot < 3; slot++) {
+      var c = state.cmp[slot];
+      if (!c && slot > 0) {
+        html += '<div class="compare-box compare-add"><span class="field-label">' + esc(t('compareWith')) + ' ' + String.fromCharCode(66 + slot) + '</span>' +
+          '<button class="btn btn-small" data-action="cmp-add" data-slot="' + slot + '">＋ ' + esc(t('cmpAddCartridge')) + '</button></div>';
+        continue;
+      }
+      if (!c) c = state.cmp[slot] = { type: state.weaponType, caliber: null, name: null };
+      var sel = resolveSelection(c.type, c);
+      var cals = calibersOf(c.type);
+      html += '<div class="compare-box"><span class="field-label">' + esc(t('compareWith')) + ' ' + String.fromCharCode(66 + slot) +
+        (slot > 0 ? ' <button class="btn btn-ghost btn-small" data-action="cmp-remove" data-slot="' + slot + '">' + esc(t('cmpRemove')) + '</button>' : '') + '</span>' +
+        selectHtml('cmp' + slot + '.type', [{ value: 'long', label: t('tabLong') }, { value: 'short', label: t('tabShort') }], c.type) +
+        selectHtml('cmp' + slot + '.caliber', cals.map(function (cc) { return { value: cc, label: cc }; }), sel ? sel.caliber : '') +
+        selectHtml('cmp' + slot + '.loading', (sel ? sel.list : []).map(function (l, i) {
+          return { value: i, label: l.entry.n + (l.entry.generic === true ? ' · ' + t('genericBadge') : '') };
+        }), sel ? sel.index : 0) + '</div>';
+    }
+    box.innerHTML = html;
+  }
+
+  /* Kompakte Vergleichskarte: nur Kennwerte statt voller Tabellen —
+     gemacht fuer das .results-grid.compare mit bis zu 4 Karten nebeneinander. */
+  function compactCard(calcOut, label) {
+    if (!calcOut) return '';
+    var sel = calcOut.sel, e = sel.entry, res = calcOut.result;
+    var badges = '';
+    if (e.generic === true) badges += '<span class="badge badge-generic">' + esc(t('genericBadge')) + '</span>';
+    if (res && res.samples && res.samples.length) {
+      var last = res.samples[res.samples.length - 1];
+      badges += '<span class="badge badge-accent">' + dispDist(last.dM) + ' ' + distUnit() + '</span>';
+    }
+    var rows = '';
+    function crow(lab, val) {
+      rows += '<div class="cmp-row"><span class="cmp-k">' + esc(lab) + '</span><span class="cmp-v">' + val + '</span></div>';
+    }
+    crow(t('cmpV0'), dispVel(e.v0) + ' ' + velUnit());
+    crow('BC G1', fmt(e.bcG1 != null ? e.bcG1 : (res ? res.bcUsed : null), 3));
+    crow(t('weight'), fmt(e.g, 0) + ' gr');
+    if (res && res.samples && res.samples.length) {
+      var byD = {};
+      res.samples.forEach(function (s) { byD[s.dM] = s; });
+      [100, 200, 300].forEach(function (d) {
+        var s = byD[d];
+        if (!s) return;
+        crow(d + ' m · ' + t('drop'), dispLen(s.dropCm, 1) + ' ' + lenUnit());
+        crow(d + ' m · ' + t('windSpeed'), dispLen(s.totalDriftCm, 1) + ' ' + lenUnit());
+      });
+      crow(t('energy') + ' @ ' + (isImp() ? '500 yd' : '500 m'),
+        dispEn((byD[isImp() ? 457 : 500] || {}).energyJ != null ? byD[isImp() ? 457 : 500].energyJ : (res.samples[res.samples.length - 1] || {}).energyJ, 0) + ' ' + enUnit());
+    } else {
+      crow(t('computedTable'), '–');
+    }
+    return '<article class="card result-card cmp-card">' +
+      '<header class="result-head"><div><span class="result-label">' + esc(label) + '</span>' +
+      '<h3>' + esc(sel.caliber) + ' · ' + esc(e.n) + '</h3><div class="badges">' + badges + '</div></div></header>' +
+      (calcOut.refOnly || calcOut.noV0 ? '<div class="notice notice-info">' + esc(t('cmpNoCalc')) + '</div>' : '') +
+      '<div class="cmp-rows">' + rows + '</div></article>';
   }
 
   function renderResults() {
@@ -1732,12 +1800,21 @@
     if (!box) return;
     if (!state.dbOk) { box.innerHTML = ''; return; }
     var selA = resolveSelection(state.weaponType, state.sel[state.weaponType]);
-    var html = resultCard(calcFor(selA), 'A');
-    if (state.compareOn) {
-      var selB = resolveSelection(state.cmp.type, state.cmp);
-      html += resultCard(calcFor(selB), 'B');
+    if (!state.compareOn) {
+      box.innerHTML = '<div class="results-grid">' + resultCard(calcFor(selA), 'A') + '</div>';
+      return;
     }
-    box.innerHTML = '<div class="results-grid' + (state.compareOn ? ' two' : '') + '">' + html + '</div>';
+    /* Vergleich: Hauptpatrone A + bis zu 3 Zusatzpatronen als Kompaktkarten
+       in einem auto-fit-Grid (.compare statt .two). */
+    var html = resultCard(calcFor(selA), 'A');
+    for (var slot = 0; slot < 3; slot++) {
+      var c = state.cmp[slot];
+      if (!c) continue;
+      var selX = resolveSelection(c.type, c);
+      if (!selX) continue;
+      html += compactCard(calcFor(selX), String.fromCharCode(66 + slot));
+    }
+    box.innerHTML = '<div class="results-grid compare">' + html + '</div>';
   }
 
   function renderWeatherCard() {
@@ -1834,7 +1911,21 @@
           selectHtml('set.theme', [{ value: 'dark', label: t('dark') }, { value: 'light', label: t('light') }], state.theme) + '</label>' +
         '<label class="field"><span class="field-label">' + esc(t('view')) + '</span>' +
           selectHtml('set.view', [{ value: 'full', label: t('viewFull') }, { value: 'compact', label: t('viewCompact') }], state.view) + '</label>' +
-        '</div></div>' +
+        '<label class="field"><span class="field-label">' + esc(t('viewportSim')) + '</span>' +
+          selectHtml('set.viewport', [
+            { value: 'auto', label: t('vpAuto') },
+            { value: 'desktop', label: t('vpDesktop') },
+            { value: 'tablet', label: t('vpTablet') },
+            { value: 'mobile', label: t('vpMobile') }
+          ], state.viewportMode) + '</label>' +
+        '</div>' +
+        (state.viewportMode !== 'auto' ? '<p class="hint">' + esc(t('vpFixedHint')) + '</p>' : '') +
+        '</div>' +
+      /* Bluetooth-Sensorik (ux-bluetooth.js): Karte nur, wenn Web Bluetooth
+         verfuegbar ist; das Modul fuellt #bt-settings per Event bestueckt. */
+      (typeof navigator !== 'undefined' && navigator.bluetooth
+        ? '<div class="card" id="bt-settings"><h3>\u{1F4E1} ' + esc(t('btSection')) + '</h3><p class="hint">…</p></div>'
+        : '') +
       '<div class="card"><h3>' + esc(t('weatherProvider')) + '</h3>' +
         '<div class="field-grid">' +
         '<label class="field"><span class="field-label">' + esc(t('weatherProvider')) + '</span>' +
@@ -2111,6 +2202,20 @@
       return 'https://a.meteoblue.com/v1/current?lat=' + lat + '&lon=' + lon +
         '&mbl_key=' + encodeURIComponent(key || '');
     }
+    if (provider === 'met-no') {
+      /* MET Norway: kein API-Key noetig, nur User-Agent empfohlen. */
+      return 'https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=' +
+        encodeURIComponent(lat) + '&lon=' + encodeURIComponent(lon);
+    }
+    if (provider === 'nws') {
+      /* US National Weather Service (kostenlos, Punktauflösung). */
+      return 'https://api.weather.gov/points/' + lat + ',' + lon;
+    }
+    if (provider === 'brightsky') {
+      /* Bright Sky (DWD, nur Deutschland). */
+      return 'https://brightsky.dev/v1/measurements/nowcast-temperature?lat=' +
+        encodeURIComponent(lat) + '&lon=' + encodeURIComponent(lon);
+    }
     return 'https://api.open-meteo.com/v1/forecast?latitude=' + lat + '&longitude=' + lon +
       '&current=temperature_2m,relative_humidity_2m,surface_pressure,wind_speed_10m,wind_direction_10m&wind_speed_unit=ms';
   }
@@ -2131,6 +2236,23 @@
       if (!j || j.temperature == null) return null;
       w = { tempC: num(j.temperature), pressureHpa: num(j.pressure), humidityPct: num(j.humidity),
             windSpeedMs: num(j.wind_speed), windDirDeg: num(j.wind_direction) };
+    } else if (provider === 'met-no') {
+      /* Met-No compact: naechster Zeitstrahl mit instant details. */
+      var ts = j && j.properties && Array.isArray(j.properties.timeseries) ? j.properties.timeseries[0] : null;
+      var d = ts && ts.data && ts.data.instant ? ts.data.instant.details : null;
+      if (!d) return null;
+      w = { tempC: num(d.air_temperature),
+            pressureHpa: num(d.air_pressure_at_sea_level != null ? d.air_pressure_at_sea_level : d.surface_air_pressure),
+            humidityPct: num(d.relative_humidity), windSpeedMs: num(d.wind_speed), windDirDeg: num(d.wind_from_direction) };
+    } else if (provider === 'nws') {
+      /* NWS points-Antwort enthaelt nur die Forecast-URL — kein direkter Wert. */
+      return null;
+    } else if (provider === 'brightsky') {
+      /* Bright Sky nowcast-temperature: value in Kelvin. */
+      if (!j || !Array.isArray(j.measurements) || !j.measurements.length) return null;
+      var kelvin = num(j.measurements[0].value);
+      w = { tempC: kelvin !== null ? kelvin - 273.15 : null, pressureHpa: null, humidityPct: null,
+            windSpeedMs: null, windDirDeg: null };
     } else {
       var c = j && j.current;
       if (!c) return null;
@@ -2150,7 +2272,7 @@
       return Promise.reject(new Error('needs-key'));
     }
     var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 10000) : null;
+    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 5000) : null;
     return fetch(weatherUrlFor(provider, lat, lon, key), { cache: 'no-store', signal: ctrl ? ctrl.signal : undefined })
       .then(function (r) { if (!r.ok) throw new Error('http'); return r.json(); })
       .then(function (j) {
@@ -2179,25 +2301,79 @@
     persistSettings(); renderCalcSection(); renderFastSection();
   }
 
+  /* 10-Minuten-Wettercache (window._weatherCache): Schuetzt vor redundanten
+     API-Aufrufen und macht den Abruf auch bei langsamem Netz spurbar schnell.
+     Key ist auf 2 Nachkommastellen gerundete Koordinate + Provider. */
+  var WEATHER_CACHE_MS = 10 * 60 * 1000;
+  function weatherCacheGet(lat, lon) {
+    try {
+      var c = window._weatherCache;
+      if (!c || typeof c !== 'object') return null;
+      var key = Math.round(lat * 100) / 100 + ',' + Math.round(lon * 100) / 100;
+      var hit = c[key];
+      if (hit && hit.w && (Date.now() - hit.ts) < WEATHER_CACHE_MS) return hit;
+      if (hit) delete c[key];
+      return null;
+    } catch (e) { return null; }
+  }
+  function weatherCacheSet(lat, lon, w) {
+    try {
+      if (!window._weatherCache || typeof window._weatherCache !== 'object') window._weatherCache = {};
+      var key = Math.round(lat * 100) / 100 + ',' + Math.round(lon * 100) / 100;
+      window._weatherCache[key] = { ts: Date.now(), w: w };
+    } catch (e) { /* Speicher voll / kein Fenster: Cache ist optional */ }
+  }
+
+  /* Fallback-Kette: gewaehlter Provider -> Open-Meteo -> Met-No -> NWS -> Brightsky.
+     Jeder Sprung mit 5s-Timeout (in fetchWeatherFrom); regionale Dienste werden
+     nur fuer passende Koordinaten probiert. */
+  function weatherChainFor(provider, lat, lon) {
+    var chain = [];
+    function push(id) {
+      if (!id || chain.indexOf(id) !== -1) return;
+      if (providerNeedsKey(id) && !(state.weatherKeys[id] || '')) return;
+      if ((id === 'nws' || id === 'brightsky') && !providerApplicable(id, lat, lon)) return;
+      chain.push(id);
+    }
+    push(provider);
+    push('open-meteo');
+    push('met-no');
+    push('nws');
+    push('brightsky');
+    return chain;
+  }
+
   function fetchWeather() {
     var lat = num(state.env.latitudeDeg);
     var lon = num(state.gpsLon);
     if (lat === null || lon === null) { toast(t('gpsError')); return; }
+    /* Cache zuerst: frische Daten (< 10 min) ohne Netzschlag uebernehmen. */
+    var cached = weatherCacheGet(lat, lon);
+    if (cached) {
+      applyWeather(cached.w, lat, lon);
+      toast(t('weatherCacheHit').replace('%1', String(Math.max(1, Math.round((Date.now() - cached.ts) / 60000)))));
+      return;
+    }
     var provider = state.weatherProvider || 'open-meteo';
-    /* Key-basierter Dienst ohne Key: direkt transparent auf Open-Meteo. */
-    if (providerNeedsKey(provider) && !(state.weatherKeys[provider] || '')) provider = 'open-meteo';
-    fetchWeatherFrom(provider, lat, lon)
-      .then(function (w) { applyWeather(w, lat, lon); toast(t('weatherLoaded')); })
-      .catch(function () {
-        if (provider !== 'open-meteo') {
-          /* Fallback: gewaehlter Provider fehlgeschlagen -> automatisch Open-Meteo. */
-          fetchWeatherFrom('open-meteo', lat, lon)
-            .then(function (w) { applyWeather(w, lat, lon); toast(t('weatherFallback').replace('%1', providerLabel(provider))); })
-            .catch(function () { toast(t('weatherError')); });
+    var chain = weatherChainFor(provider, lat, lon);
+    if (!chain.length) { toast(t('weatherError')); return; }
+    var idx = 0;
+    function attempt(startedTs) {
+      if (idx >= chain.length) { toast(t('weatherError')); return; }
+      var p = chain[idx++];
+      fetchWeatherFrom(p, lat, lon).then(function (w) {
+        weatherCacheSet(lat, lon, w);
+        applyWeather(w, lat, lon);
+        if (p !== provider && startedTs !== undefined) {
+          toast(t('weatherFallback').replace('%1', providerLabel(provider)).replace('%2', providerLabel(p)));
         } else {
-          toast(t('weatherError'));
+          toast(t('weatherLoaded'));
         }
+      }, function () {
+        attempt(startedTs === undefined ? Date.now() : startedTs);
       });
+    }
+    attempt(undefined);
   }
 
   /* Kompass: 5 Messungen in 2 Sekunden, Kreismittelwert, Ampel 3°/8°. */
@@ -2324,6 +2500,22 @@
       }
       case 'lexicon': openLexicon(el.getAttribute('data-topic') || 'bc'); break;
       case 'accordion-toggle': toggleAccordion(el); break;
+      case 'cmp-add': {
+        var addSlot = +el.getAttribute('data-slot');
+        if (addSlot >= 1 && addSlot <= 2 && !state.cmp[addSlot]) {
+          state.cmp[addSlot] = { type: state.weaponType, caliber: null, name: null };
+          persistSettings(); renderCompareSelects(); renderResults();
+        }
+        break;
+      }
+      case 'cmp-remove': {
+        var rmSlot = +el.getAttribute('data-slot');
+        if (rmSlot >= 1 && rmSlot <= 2) {
+          state.cmp[rmSlot] = null;
+          persistSettings(); renderCompareSelects(); renderResults();
+        }
+        break;
+      }
       case 'modal-close': closeModal(); break;
       case 'edit-loading': openLoadingEditor(el.getAttribute('data-type'), el.getAttribute('data-caliber'), el.getAttribute('data-name')); break;
       case 'save-override': saveOverride(el.getAttribute('data-type'), el.getAttribute('data-caliber'), el.getAttribute('data-name')); break;
@@ -2447,17 +2639,41 @@
       }
       case 'compareOn':
         state.compareOn = !!value; persistSettings(); renderCompareSelects(); renderResults(); break;
-      case 'cmp.type':
-        state.cmp.type = value; state.cmp.caliber = null; state.cmp.name = null;
+      case 'cmp0.type':
+        state.cmp[0].type = value; state.cmp[0].caliber = null; state.cmp[0].name = null;
         persistSettings(); renderCompareSelects(); renderResults(); break;
-      case 'cmp.caliber':
-        state.cmp.caliber = value; state.cmp.name = null;
+      case 'cmp0.caliber':
+        state.cmp[0].caliber = value; state.cmp[0].name = null;
         persistSettings(); renderCompareSelects(); renderResults(); break;
-      case 'cmp.loading': {
-        var cs = resolveSelection(state.cmp.type, state.cmp);
-        if (cs && cs.list[+value]) state.cmp.name = cs.list[+value].entry.n;
+      case 'cmp0.loading': {
+        var cs = resolveSelection(state.cmp[0].type, state.cmp[0]);
+        if (cs && cs.list[+value]) state.cmp[0].name = cs.list[+value].entry.n;
         persistSettings(); renderResults(); break;
       }
+      case 'cmp1.type':
+        state.cmp[1].type = value; state.cmp[1].caliber = null; state.cmp[1].name = null;
+        persistSettings(); renderCompareSelects(); renderResults(); break;
+      case 'cmp1.caliber':
+        state.cmp[1].caliber = value; state.cmp[1].name = null;
+        persistSettings(); renderCompareSelects(); renderResults(); break;
+      case 'cmp1.loading': {
+        var cs1 = resolveSelection(state.cmp[1].type, state.cmp[1]);
+        if (cs1 && cs1.list[+value]) state.cmp[1].name = cs1.list[+value].entry.n;
+        persistSettings(); renderResults(); break;
+      }
+      case 'cmp2.type':
+        state.cmp[2].type = value; state.cmp[2].caliber = null; state.cmp[2].name = null;
+        persistSettings(); renderCompareSelects(); renderResults(); break;
+      case 'cmp2.caliber':
+        state.cmp[2].caliber = value; state.cmp[2].name = null;
+        persistSettings(); renderCompareSelects(); renderResults(); break;
+      case 'cmp2.loading': {
+        var cs2 = resolveSelection(state.cmp[2].type, state.cmp[2]);
+        if (cs2 && cs2.list[+value]) state.cmp[2].name = cs2.list[+value].entry.n;
+        persistSettings(); renderResults(); break;
+      }
+      case 'set.viewport':
+        state.viewportMode = value; saveViewportMode(); /* instant, kein Re-Render */ break;
       case 'city': if (value !== '') applyCity(+value); break;
       case 'location-pick': if (value !== '') applyLocationValue(value); break;
       case 'fast.range': {
@@ -2538,16 +2754,16 @@
   /* --------------------------------------------------------------------------
    * Boot
    * ------------------------------------------------------------------------*/
-  function boot() {
-    root = document.getElementById('app');
-    if (!root || !B) {
-      // Ohne Engine kein Betrieb: sichtbare Fehlermeldung statt Absturz.
-      if (root) root.innerHTML = '<div class="db-error" role="alert">ballistics.js nicht geladen.</div>';
-      return;
-    }
-    restoreState();
+  /* Bootet die App, nachdem die Munitions-DBs robust (neu) geladen wurden.
+     Wird sowohl im Erfolgs- als auch im Fehlerpfad von loadDatabaseRobust
+     aufgerufen — bei Fehlern zeigt validateDatabases()/buildShell() die
+     DB-Fehlerkarte und ein Toast dokumentiert das Problem. */
+  function bootAfterDbLoad() {
     validateDatabases();
+    applyBcFallbackToDatabases(); /* BC-Fallback: fehlende BC aus Referenzkurve schaetzen */
+    loadViewportMode();            /* Viewport-Simulation: Persistenz laden ... */
     buildShell();
+    applyViewportMode();           /* ... und direkt nach dem Shell-Bau anwenden */
     root.addEventListener('click', onClick);
     root.addEventListener('change', onChange);
     root.addEventListener('input', onInput);
@@ -2572,6 +2788,39 @@
         navigator.serviceWorker.register('./sw.js').catch(function () { /* offline-Cache optional */ });
       });
     }
+  }
+
+  /* Eigentlicher Boot: Engine-Prüfung, State-Recovery, danach robuste DB-
+     Nachlaeufe über fetch (loadDatabaseRobust) VOR validateDatabases(). Die
+     <script>-Tags in index.html bleiben als Offline-/Sicherheitsnetz erhalten
+     (mit onerror-Hinweis); der Robust-Lader ueberschreibt die Fenster-Variablen
+     mit reparierten, getrimmten Daten. Bei Ladefehlern bricht nichts ab: Es gibt
+     einen Toast und — falls die Tags ebenfalls fehlschlugen — die DB-Fehlerkarte. */
+  function boot() {
+    root = document.getElementById('app');
+    if (!root || !B) {
+      // Ohne Engine kein Betrieb: sichtbare Fehlermeldung statt Absturz.
+      if (root) root.innerHTML = '<div class="db-error" role="alert">ballistics.js nicht geladen.</div>';
+      return;
+    }
+    restoreState();
+    /* Bluetooth-Modul (ux-bluetooth.js) fuehrt einen Nachlauf aus: Es fuellt
+       #bt-settings und haengt das Dashboard-Badge ein, sobald die Shell steht. */
+    try { if (typeof window.UXBluetooth !== 'undefined' && window.UXBluetooth.runOnBoot) window.UXBluetooth.runOnBoot(); } catch (e) {}
+    var dbJobs = [
+      loadDatabaseRobust('ammo-db-long.js', ['AMMO_DB_LONG', 'CALIBER_META_LONG', 'AMMO_DB_VERSION_LONG']),
+      loadDatabaseRobust('ammo-db-short.js', ['AMMO_DB_SHORT', 'CALIBER_META_SHORT', 'AMMO_DB_VERSION_SHORT'])
+    ];
+    Promise.all(dbJobs.map(function (p) { return p.catch(function (err) { return err; }); }))
+      .then(function (results) {
+        var errors = results.filter(function (r) { return r instanceof Error; });
+        if (errors.length) {
+          toast(t('dbLoadErrorToast').replace('%1', errors.map(function (e) { return e.message || String(e); }).join(', ')));
+        } else if (state.dbSyntaxError) {
+          toast(t('dbRepairedToast'));
+        }
+        bootAfterDbLoad();
+      });
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
