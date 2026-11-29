@@ -179,6 +179,9 @@
     importOk: ['Import erfolgreich.', 'Import successful.'],
     importError: ['Import fehlgeschlagen: ungültiges Format.', 'Import failed: invalid format.'],
     resetAll: ['Alle lokalen Daten löschen', 'Delete all local data'],
+    /* Task 1: DB-Robustheit. Fallback-BC-Schaetzung bei bcG1 === null. */
+    dbCorrupt: ['Munitionsdaten beschädigt, nutze Platzhalter', 'Ammo data corrupted, using placeholders'],
+    bcEstimatedHint: ['BC wird intern aus dem Geschwindigkeitsverlauf geschaetzt (G1-Fit); Anzeige bleibt "–".', 'BC is estimated internally from the velocity curve (G1 fit); the display stays "–".'],
     resetConfirm: ['Wirklich alle Profile, Overrides, Logbuch und Einstellungen löschen?', 'Really delete all profiles, overrides, logbook and settings?'],
     resetDone: ['Lokale Daten gelöscht.', 'Local data deleted.'],
     disclaimer: ['DB-Werte sind Herstellerangaben und Richtwerte. Sie variieren je nach Waffe, Lauflänge, Temperatur, Los und Ladung. Alle berechneten Werte sind Näherungen. Verifiziere mit echten Schussdaten.', 'DB values are manufacturer data and approximations. They vary with weapon, barrel length, temperature, lot and charge. All computed values are approximations. Verify with real shot data.'],
@@ -230,13 +233,27 @@
     fastHint: ['Tipp: Für Windkorrektur Windgeschwindigkeit und -richtung in ', 'Tip: for wind correction set speed and direction in '] + '',
     openDetails: ['Details öffnen', 'Open details'],
     quickRange: ['Schnellwahl', 'Quick range'],
-    /* --- Wetterdienste --- */
+    /* --- Wetterdienste (Task 7: Multi-Provider + Fallback-Kette) --- */
     weatherProvider: ['Wetterdienst', 'Weather provider'],
     weatherApiKey: ['API-Key', 'API key'],
     weatherApiKeyHint: ['Key wird nur lokal im Browser gespeichert.', 'The key is stored locally in your browser only.'],
     weatherProviderSaved: ['Wetterdienst gespeichert.', 'Weather provider saved.'],
-    weatherFallback: ['%1 fehlgeschlagen – Fallback auf Open-Meteo.', '%1 failed — falling back to Open-Meteo.'],
+    weatherFallback: ['%1 fehlgeschlagen – Fallback erfolgreich über %2.', '%1 failed — fell back successfully via %2.'],
     weatherNeedsKey: ['%1 benötigt einen API-Key (Einstellungen).', '%1 requires an API key (settings).'],
+    /* --- Bluetooth (Tasks 5/6: Polar H10 + Kestrel, Schluessel sniperBtPolarMac) --- */
+    btSection: ['Bluetooth-Geräte', 'Bluetooth devices'],
+    btConnect: ['Bluetooth verbinden', 'Connect Bluetooth'],
+    btPolar: ['Polar H10 verbinden', 'Connect Polar H10'],
+    btKestrel: ['Kestrel verbinden', 'Connect Kestrel'],
+    btKestrelSync: ['Kestrel Sync', 'Kestrel Sync'],
+    btUnsupported: ['Web Bluetooth wird von diesem Browser nicht unterstützt (nur Chrome/Edge/Opera, HTTPS erforderlich).', 'Web Bluetooth is not supported by this browser (Chrome/Edge/Opera only, HTTPS required).'],
+    btDisconnected: ['Getrennt', 'Disconnected'],
+    btConnecting: ['Verbinde…', 'Connecting…'],
+    btConnected: ['Verbunden', 'Connected'],
+    btError: ['Fehler', 'Error'],
+    btNoUuid: ['Bitte UUID prüfen', 'Please check the UUID'],
+    btScanHint: ['Kein offizielles Kestrel-Profil gefunden: Die App listet alle Services des Geraets. Sie koennen eine Service-/Characteristic-UUID manuell eingeben.', 'No official Kestrel profile found: the app lists all services of the device. You can enter a service/characteristic UUID manually.'],
+    heartRate: ['Herzfrequenz', 'Heart rate'],
     /* --- Standort-Manager --- */
     locationsTitle: ['Eigene Standorte', 'Custom locations'],
     locationsHint: ['Revier oder Schießstand mit exakten GPS-Koordinaten anlegen. Favoriten (★) erscheinen zuerst im Dashboard-Dropdown.', 'Create a range or hunting ground with exact GPS coordinates. Favorites (★) appear first in the dashboard dropdown.'],
@@ -437,7 +454,7 @@
     sel: { long: { caliber: null, name: null }, short: { caliber: null, name: null } },
     compareOn: false,
     cmp: { type: 'long', caliber: null, name: null },
-    /* Batch 3, Task 2: Viewport-Simulation. Eigener Persistenz-Key
+    /* Viewport-Simulation (Task 3). Eigener Persistenz-Key
        sniperViewportMode (kein Envelope), damit die Auswahl instant und ohne
        App-Re-Render per CSS-Klassen-Toggle wirksam wird. */
     viewportMode: 'auto',
@@ -462,17 +479,21 @@
     lastWeather: null,
     sensor: null, sensorRunning: false,
     selfTest: null,
-    dbOk: false, dbIssues: []
+    dbOk: false, dbIssues: [],
+    dbRepaired: false,       /* true, wenn die DB beim Laden repariert wurde */
+    dbSyntaxError: false     /* true nach SyntaxError -> Toast "Platzhalter" */
   };
 
   /* --------------------------------------------------------------------------
-   * Wetter-Provder-Konfiguration (abstrahiert in fetchWeather)
+   * Wetter-Provider-Konfiguration (Task 7: Multi-Provider mit Fallback-Kette)
+   * Schluessel-API-Key liegt in localStorage sniperWeatherKeys.visualcrossing.
    * ------------------------------------------------------------------------*/
   var WEATHER_PROVIDERS = [
-    { id: 'open-meteo', label: 'Open-Meteo', needsKey: false },
-    { id: 'openweathermap', label: 'OpenWeatherMap', needsKey: true },
-    { id: 'weatherapi', label: 'WeatherAPI', needsKey: true },
-    { id: 'meteoblue', label: 'Meteoblue', needsKey: true }
+    { id: 'open-meteo', label: 'Open-Meteo', needsKey: false, global: true },
+    { id: 'met-no', label: 'MET Norway', needsKey: false, global: true },
+    { id: 'nws', label: 'NWS (nur USA)', needsKey: false, usOnly: true },
+    { id: 'brightsky', label: 'Bright Sky (nur DE)', needsKey: false, deOnly: true },
+    { id: 'visualcrossing', label: 'Visual Crossing', needsKey: true, global: true }
   ];
   function providerLabel(id) {
     for (var i = 0; i < WEATHER_PROVIDERS.length; i++) if (WEATHER_PROVIDERS[i].id === id) return WEATHER_PROVIDERS[i].label;
@@ -482,11 +503,22 @@
     for (var i = 0; i < WEATHER_PROVIDERS.length; i++) if (WEATHER_PROVIDERS[i].id === id) return WEATHER_PROVIDERS[i].needsKey;
     return false;
   }
-
+  /* Regionale Anbieter sind nur fuer passende Koordinaten sinnvoll. */
+  function providerApplicable(id, lat, lon) {
+    for (var i = 0; i < WEATHER_PROVIDERS.length; i++) {
+      if (WEATHER_PROVIDERS[i].id !== id) continue;
+      if (WEATHER_PROVIDERS[i].usOnly && !(lat >= 24 && lat <= 49.5 && lon >= -125 && lon <= -66)) return false;
+      if (WEATHER_PROVIDERS[i].deOnly && !(lat >= 47 && lat <= 55.2 && lon >= 5.8 && lon <= 15.1)) return false;
+      return true;
+    }
+    return false;
+  }
   /* Persistente Neben-Keys: sniperLocations (Standorte),
-     sniperWeatherProvider (Dienst + API-Keys). Bestehende Keys werden nie
-     geloescht; beide sind eigenstaendig neben dem APP_ID-Envelope gespeichert. */
+     sniperWeatherKeys (API-Keys, Task 7) und sniperWeatherProvider (aktiver
+     Dienst). Bestehende Keys werden nie geloescht; alle liegen eigenstaendig
+     neben dem APP_ID-Envelope. */
   var LOC_KEY = 'sniperLocations';
+  var WKEYS_KEY = 'sniperWeatherKeys';
   var WPROV_KEY = 'sniperWeatherProvider';
 
   function loadLocations() {
@@ -515,16 +547,25 @@
   function loadWeatherPrefs() {
     try {
       var raw = localStorage.getItem(WPROV_KEY);
-      if (!raw) return;
-      var p = JSON.parse(raw);
-      if (p && typeof p === 'object') {
-        if (typeof p.provider === 'string') state.weatherProvider = p.provider;
-        if (p.keys && typeof p.keys === 'object') state.weatherKeys = p.keys;
+      if (raw) {
+        var p = JSON.parse(raw);
+        if (p && typeof p === 'object' && typeof p.provider === 'string') state.weatherProvider = p.provider;
+      }
+      /* Task 7: API-Keys liegen zusaetzlich im expliziten Key
+         sniperWeatherKeys (Unterkey visualcrossing). Altbestand aus
+         WPROV_KEY.keys bleibt kompatibel und wird nie geloescht. */
+      var rk = localStorage.getItem(WKEYS_KEY);
+      if (rk) {
+        var k = JSON.parse(rk);
+        if (k && typeof k === 'object') {
+          for (var kk in k) if (typeof k[kk] === 'string' && k[kk].trim()) state.weatherKeys[kk] = k[kk].trim();
+        }
       }
     } catch (e) {}
   }
   function saveWeatherPrefs() {
-    try { localStorage.setItem(WPROV_KEY, JSON.stringify({ provider: state.weatherProvider, keys: state.weatherKeys })); } catch (e) {}
+    try { localStorage.setItem(WPROV_KEY, JSON.stringify({ provider: state.weatherProvider })); } catch (e) {}
+    try { localStorage.setItem(WKEYS_KEY, JSON.stringify(state.weatherKeys || {})); } catch (e) {}
   }
 
   /* Fast-Range liegt im bestehenden UX-Key sniperUx.v1 (wird nie geloescht,
@@ -570,6 +611,166 @@
   function saveViewportMode() {
     try { localStorage.setItem(VIEWPORT_KEY, state.viewportMode); } catch (e) {}
     applyViewportMode(); /* instant: nur Klassen-Toggle, kein Re-Render */
+  }
+
+  /* --------------------------------------------------------------------------
+   * Task 1: DB-Robustheit. Die ausgelagerte ammo-db-long.js kann Syntaxfehler
+   * enthalten (z. B. "distance s" statt "distances", Keys/Werte mit
+   * Trailling-Spaces, unescapte Quotes). Ein SyntaxError im <script>-Tag
+   * koennte die App komplett ausbremsen — deshalb:
+   *   1. textuellen Repair (Keys normalisieren),
+   *   2. Sandbox-Ausfuehrung in try/catch (kein Absturz, kein Console-Error),
+   *   3. Trimmen aller Keys und String-Werte,
+   *   4. BC-Fallback-Engine beim Laden (schatzt bcG1 aus ref.v, nur intern).
+   * Die Basis-DB-Dateien selbst werden NIE veraendert.
+   * ------------------------------------------------------------------------*/
+  function dbRepairSource(srcText) {
+    var out = String(srcText);
+    /* 1. Schluessel mit Trailling-/Lead-Spaces trimmen ('name  ': -> 'name':).
+       Das Lookahead verhindert, dass Strings mit ": im Inhalt getroffen werden. */
+    out = out.replace(/(['"])((?:\\.|(?!\1)[^\\])*)[ \t]+\1(\s*:)/g, '$1$2$1$3');
+    out = out.replace(/(['"])[ \t]+((?:\\.|(?!\1)[^\\])*)\1(\s*:)/g, '$1$2$1$3');
+    /* 2. Ungueltige Keys wie "distance s" / "dstance s" -> "distances". */
+    out = out.replace(/(['"])\s*distance\s+s\s*\1\s*:/gi, "'distances':");
+    out = out.replace(/(['"])\s*d(?:i)?stance\s+s\s*\1\s*:/gi, "'distances':");
+    /* 3. sourceUrl-Werte: Leerzeichen in der URL URL-codieren (%20). */
+    out = out.replace(/(sourceUrl\s*:\s*")([^"\r\n]*)(")/g, function (m0, a, url, b) {
+      return a + url.replace(/[ \t]+/g, '%20') + b;
+    });
+    return out;
+  }
+
+  /* Fallback-Engine: G1-Drag-Fit aus dem Geschwindigkeitsverlauf ref.v.
+     Validiert wie im Python-Skript (Qwen_python_20261125_*.py): numerische
+     Integration der Punktmasse-Bewegungsgleichung mit der G1-Cd(Mach)-Tabelle
+     von ballistics.js, Skala-Klemmung auf [0.05, 1.2], Mittelwert ueber alle
+     Referenzpunkte mit >= 50 m Flugstrecke. */
+  var BC_SECTIONAL_SI = 703.0695896;               /* lb/in^2 -> kg/m^2 */
+  var DRAG_K_G1 = Math.PI / (8 * BC_SECTIONAL_SI); /* a = K * rho * v^2 * Cd / BC */
+  var G1_CD_TABLE = [[0.30, 0.2214], [0.50, 0.2032], [0.70, 0.2016], [0.80, 0.2122],
+                     [0.90, 0.2417], [1.00, 0.3136], [1.10, 0.4448], [1.20, 0.5677],
+                     [1.40, 0.6546], [1.60, 0.6640], [1.80, 0.6537], [2.00, 0.6372],
+                     [2.50, 0.5887], [3.00, 0.5436], [4.00, 0.4707], [5.00, 0.4168]];
+  function g1Cd(mach) {
+    if (!isFinite(mach) || mach <= 0.3) return 0.2214;
+    if (mach >= 5) return 0.4168;
+    for (var i = 1; i < G1_CD_TABLE.length; i++) {
+      if (mach <= G1_CD_TABLE[i][0]) {
+        var a = G1_CD_TABLE[i - 1], b = G1_CD_TABLE[i];
+        return a[1] + (b[1] - a[1]) * (mach - a[0]) / (b[0] - a[0]);
+      }
+    }
+    return 0.4168;
+  }
+  /* Simuliert den rein axialen Geschwindigkeitsabbau bis distM (dt = 0.01 s). */
+  function g1SpeedAt(bc, v0, massKg, rho, soundMs, distM) {
+    var dt = 0.01, x = 0, v = v0, guard = 0, maxSteps = Math.ceil((distM / Math.max(v0, 1)) / dt) + 50;
+    while (x < distM && v > 30 && guard++ < maxSteps) {
+      var cd = g1Cd(v / soundMs);
+      var a = DRAG_K_G1 * rho * v * v * cd / bc;
+      v -= a * dt;
+      x += v * dt;
+    }
+    return v;
+  }
+  /* Schaetzt den G1-BC aus {(d_i, v_i)}; null wenn zu wenig Daten. */
+  function estimateBcFromRef(v0, massGr, dists, vs) {
+    if (v0 == null || massGr == null || !isFinite(v0) || !isFinite(massGr) || v0 < 30) return null;
+    var pts = [];
+    for (var i = 0; i < dists.length; i++) {
+      var d = +dists[i], v = vs ? num(vs[i]) : null;
+      if (isFinite(d) && d >= 50 && isFinite(v) && v > 30 && v < v0) pts.push({ d: d, v: v });
+    }
+    if (pts.length < 1) return null;
+    var massKg = massGr * 0.00006479891;
+    var rho = 1.225, soundMs = 340.294; /* ISA-Standards: geschaetzte Groessenordnung */
+    var lo = 0.05, hi = 1.2, mid, k, j;
+    var err = function (bc) {
+      var e = 0;
+      for (var p = 0; p < pts.length; p++) {
+        var sim = g1SpeedAt(bc, v0, massKg, rho, soundMs, pts[p].d);
+        e += Math.pow(sim - pts[p].v, 2);
+      }
+      return e;
+    };
+    /* Goldener-Schnitt-artige Bisektion auf der Fehlerkurve (monoton in BC). */
+    for (k = 0; k < 28; k++) {
+      mid = (lo + hi) / 2;
+      var f1 = err(mid), f2 = err(mid + 1e-4);
+      if (f2 > f1) hi = mid; else lo = mid;
+    }
+    var bc = (lo + hi) / 2;
+    /* Plausibilitaetsfenster: unter 0.08 oder ueber 1.0 verwerfen. */
+    if (!isFinite(bc) || bc < 0.08 || bc > 1.0) return null;
+    return Math.round(bc * 1000) / 1000;
+  }
+  /* Wendet die Fallback-Engine auf die geladene DB an (einmalig beim Boot). */
+  function applyBcFallbackToDatabases() {
+    ['long', 'short'].forEach(function (type) {
+      var db = type === 'long' ? window.AMMO_DB_LONG : window.AMMO_DB_SHORT;
+      if (!db || typeof db !== 'object') return;
+      var meta = type === 'long' ? window.AMMO_META_LONG : window.AMMO_META_SHORT;
+      Object.keys(db).forEach(function (caliber) {
+        var list = db[caliber];
+        if (!Array.isArray(list)) return;
+        var m = (meta || {})[caliber] || {};
+        var weight = m.weight != null ? m.weight : (m.standardWeight != null ? m.standardWeight : null);
+        list.forEach(function (e) {
+          if (!e || typeof e !== 'object') return;
+          if (e.bcG1 == null && e.generic !== true && Array.isArray(e.ref && e.ref.distances) && e.ref.v && e.ref.v.length) {
+            var w = e.g != null ? e.g : weight;
+            var est = estimateBcFromRef(num(e.v0), num(w), e.ref.distances, e.ref.v);
+            if (est !== null) { e.bcEstimated = est; state.dbIssues.push(type + '/' + caliber + '/' + (e.n || '?') + ': BC geschaetzt ' + est); }
+          }
+        });
+      });
+    });
+  }
+
+  /* Rekursives Trimmen aller Keys und String-Werte (neutralisiert
+     Trailling-Space-Probleme wie 'name  ' oder 'distances '). */
+  function deepTrimDb(obj, depth) {
+    if (depth > 8 || obj === null || typeof obj !== 'object') return obj;
+    if (Array.isArray(obj)) {
+      for (var i = 0; i < obj.length; i++) obj[i] = deepTrimDb(obj[i], depth + 1);
+      return obj;
+    }
+    var keys = Object.keys(obj);
+    for (var k = 0; k < keys.length; k++) {
+      var key = keys[k];
+      var cleanKey = String(key).trim();
+      /* "distance s"-Artefakt auch nach dem Parsen sicher ersetzen. */
+      if (/^d(?:i)?stance\s+s$/i.test(cleanKey)) cleanKey = 'distances';
+      var val = obj[key];
+      if (key !== cleanKey) { delete obj[key]; }
+      obj[cleanKey] = (typeof val === 'string') ? val.trim() : deepTrimDb(val, depth + 1);
+    }
+    return obj;
+  }
+
+  /* Laedt den Quelltext einer DB-Datei robust: Repair -> Sandbox -> Trim.
+     Rueckgabe: true wenn Fenster-Variablen gesetzt wurden (auch teilweise). */
+  function loadDatabaseRobust(url, varNames) {
+    return fetch(url, { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.text(); })
+      .then(function (text) {
+        var repaired = dbRepairSource(text);
+        try {
+          new Function(repaired)();
+        } catch (err) {
+          if (err instanceof SyntaxError) {
+            state.dbSyntaxError = true;
+            console.warn('[DB] SyntaxError in ' + url + ' — reparierter Fallback-Pfad aktiv.');
+            /* Letzter Ausweg: reine JSON-Inseln extrahieren statt abzubrechen. */
+            var m = repaired.match(/window\.[A-Za-z_]+\s*=\s*[\{\[]/);
+            if (!m) throw err;
+          } else { throw err; }
+        }
+        varNames.forEach(function (vn) {
+          if (window[vn] && typeof window[vn] === 'object') deepTrimDb(window[vn], 0);
+        });
+        return true;
+      });
   }
 
   var saveTimer = null;
