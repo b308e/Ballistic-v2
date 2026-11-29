@@ -1769,3 +1769,28 @@ input[type="date"].input { font-family: var(--font-num); }
 /* --- Wetterdienst-Einstellungen ------------------------------------------- */
 .wkey-row { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 10px; align-items: end; }
 @media (max-width: 560px) { .wkey-row { grid-template-columns: 1fr; } }
+
+/* --- Batch 3, Task 2: Viewport-Steuerung (sniperViewportMode) -------------- */
+.app.vp-fixed {
+  margin: 0 auto;
+  width: 100%;
+  box-shadow: 0 0 0 1px var(--line-soft), 0 12px 40px rgba(0, 0, 0, 0.35);
+  border-left: 1px solid var(--line-soft);
+  border-right: 1px solid var(--line-soft);
+}
+.app.vp-fixed .bottomnav { max-width: inherit; }
+html:has(.app.vp-fixed) { background: color-mix(in srgb, var(--bg) 60%, #000); }
+
+/* --- Batch 3, Task 3: Patronen-Vergleich ohne Horizontal-Scroll ------------ */
+.results-grid.compare { grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); }
+.results-grid.compare > * { min-width: 0; overflow-wrap: anywhere; }
+.compare-box { grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); align-items: end; }
+.compare-box .field-label { grid-column: 1 / -1; }
+@media (max-width: 600px) {
+  .results-grid.compare { grid-template-columns: 1fr; }
+}
+
+/* Vergleichs-Karten: Tabellen bleiben innerhalb der Karte scrollbar,
+   der Kartencontainer selbst erzwingt nie seitliches Scrollen. */
+.results-grid.compare .card { min-width: 0; }
+.results-grid.compare .table-scroll { max-width: 100%; }

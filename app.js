@@ -37,6 +37,11 @@
     view: ['Ansicht', 'View'],
     viewFull: ['PC / Tablet', 'PC / Tablet'],
     viewCompact: ['Smartphone kompakt', 'Phone compact'],
+    viewportMode: ['Geräteansicht simulieren', 'Simulate device width'],
+    vpAuto: ['Auto (volle Breite)', 'Auto (full width)'],
+    vpDesktop: ['Desktop (1920px)', 'Desktop (1920px)'],
+    vpTablet: ['Tablet (768px)', 'Tablet (768px)'],
+    vpMobile: ['Mobile (375px)', 'Mobile (375px)'],
     tabLong: ['Langwaffen', 'Long guns'],
     tabShort: ['Kurzwaffen', 'Handguns'],
     caliber: ['Kaliber', 'Caliber'],
@@ -419,6 +424,7 @@
    * ------------------------------------------------------------------------*/
   var state = {
     lang: 'de', units: 'metric', theme: 'dark', view: 'auto',
+    viewportMode: 'auto', /* Task 2.2: auto|desktop|tablet|mobile (Key sniperViewportMode) */
     section: 'fast',
     weaponType: 'long',
     sel: { long: { caliber: null, name: null }, short: { caliber: null, name: null } },
@@ -516,6 +522,25 @@
     try { localStorage.setItem(WPROV_KEY, JSON.stringify({ provider: state.weatherProvider, keys: state.weatherKeys })); } catch (e) {}
   }
 
+  /* Task 2.2: Viewport-Steuerung (eigener Key sniperViewportMode, instant per CSS-Klasse). */
+  var VIEWPORT_KEY = 'sniperViewportMode';
+  var VIEWPORT_WIDTHS = { desktop: '1920px', tablet: '768px', mobile: '375px' };
+  function loadViewportMode() {
+    try {
+      var v = localStorage.getItem(VIEWPORT_KEY);
+      if (v === 'auto' || v === 'desktop' || v === 'tablet' || v === 'mobile') state.viewportMode = v;
+    } catch (e) {}
+  }
+  function saveViewportMode() {
+    try { localStorage.setItem(VIEWPORT_KEY, state.viewportMode); } catch (e) {}
+  }
+  function applyViewport() {
+    if (!root) return;
+    var mode = state.viewportMode || 'auto';
+    root.classList.toggle('vp-fixed', mode !== 'auto');
+    root.style.maxWidth = (mode !== 'auto' && VIEWPORT_WIDTHS[mode]) ? VIEWPORT_WIDTHS[mode] : '';
+  }
+
   /* Fast-Range liegt im bestehenden UX-Key sniperUx.v1 (wird nie geloescht,
      nur um den Unterkey fastRangeM ergaenzt). */
   var UX_KEY = 'sniperUx.v1';
@@ -568,6 +593,7 @@
     if (!l) seedLogbook();
     state.locations = loadLocations();
     loadWeatherPrefs();
+    loadViewportMode();
     loadFastRange();
     if (state.section !== 'fast' && state.section !== 'calc' && state.section !== 'locations' &&
         state.section !== 'profiles' && state.section !== 'log' && state.section !== 'settings') {
@@ -1005,6 +1031,7 @@
   renderLogbook();
   renderSettings();
   showSection(state.section);
+  applyViewport(); /* Task 2.2: CSS-Klassen-Toggle, kein Re-Render der Berechnungen */
 }
 
   /* Standort-Auswahl: eigene Favoriten zuerst, dann weitere eigene Standorte,
@@ -1499,7 +1526,7 @@
       var selB = resolveSelection(state.cmp.type, state.cmp);
       html += resultCard(calcFor(selB), 'B');
     }
-    box.innerHTML = '<div class="results-grid' + (state.compareOn ? ' two' : '') + '">' + html + '</div>';
+    box.innerHTML = '<div class="results-grid' + (state.compareOn ? ' two compare' : '') + '">' + html + '</div>';
   }
 
   function renderWeatherCard() {
@@ -1596,6 +1623,13 @@
           selectHtml('set.theme', [{ value: 'dark', label: t('dark') }, { value: 'light', label: t('light') }], state.theme) + '</label>' +
         '<label class="field"><span class="field-label">' + esc(t('view')) + '</span>' +
           selectHtml('set.view', [{ value: 'full', label: t('viewFull') }, { value: 'compact', label: t('viewCompact') }], state.view) + '</label>' +
+        '<label class="field"><span class="field-label">' + esc(t('viewportMode')) + '</span>' +
+          selectHtml('set.viewport', [
+            { value: 'auto', label: t('vpAuto') },
+            { value: 'desktop', label: t('vpDesktop') },
+            { value: 'tablet', label: t('vpTablet') },
+            { value: 'mobile', label: t('vpMobile') }
+          ], state.viewportMode || 'auto') + '</label>' +
         '</div></div>' +
       '<div class="card"><h3>' + esc(t('weatherProvider')) + '</h3>' +
         '<div class="field-grid">' +
@@ -2405,6 +2439,9 @@
       case 'set.units': state.units = value; persistSettings(); buildShell(); break;
       case 'set.theme': state.theme = value; persistSettings(); buildShell(); break;
       case 'set.view': state.view = value; persistSettings(); buildShell(); break;
+      case 'set.viewport':
+        /* Task 2.2: nur CSS-Klasse/Max-Width umschalten – instant, kein Re-Render. */
+        state.viewportMode = value; saveViewportMode(); applyViewport(); break;
       case 'pf.type': {
         // Kaliberliste im Profil-Modal passend zum Typ neu aufbauen.
         var calSel = document.querySelector('#modal-root [data-field="pf.caliber"]');
