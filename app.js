@@ -240,8 +240,13 @@
     weatherProviderSaved: ['Wetterdienst gespeichert.', 'Weather provider saved.'],
     weatherFallback: ['%1 fehlgeschlagen – Fallback erfolgreich über %2.', '%1 failed — fell back successfully via %2.'],
     /* Batch 3: DB-Robustheit, Viewport-Simulation, Wetterkette, Vergleich */
-    dbRepairedToast: ['Munitions-DB repariert geladen (Syntax bereinigt).', 'Ammo DB loaded in repaired form (syntax cleaned).'],
+    dbRepairedToast: ['Munitionsdaten beschädigt, nutze Platzhalter – DB repariert geladen.', 'Ammo data damaged, using placeholders — DB loaded in repaired form.'],
+    dbPlaceholderToast: ['Munitionsdaten beschädigt, nutze Platzhalter', 'Ammo data damaged, using placeholders'],
     dbLoadErrorToast: ['Datenbank-Fehler: %1', 'Database error: %1'],
+    useFactoryBc: ['Fabrikdaten nutzen', 'Use factory BC'],
+    useFactoryBcHint: ['Aktiv: Hersteller-BC, falls vorhanden. Deaktiviert: aus dem V-Verlauf geschätzter BC.', 'On: manufacturer BC when available. Off: BC estimated from the velocity curve.'],
+    bcEstimatedBadge: ['BC geschätzt', 'BC estimated'],
+    bcDeviationWarn: ['Abweichung Fabrik ↔ Schätzung > 5 %', 'Deviation factory ↔ estimate > 5%'],
     weatherCacheHit: ['Wetter aus Cache (%1 Min.) übernommen.', 'Weather served from cache (%1 min ago).'],
     cmpAddCartridge: ['Weitere Patrone vergleichen', 'Compare another cartridge'],
     cmpRemove: ['Entfernen', 'Remove'],
@@ -490,8 +495,38 @@
     selfTest: null,
     dbOk: false, dbIssues: [],
     dbRepaired: false,       /* true, wenn die DB beim Laden repariert wurde */
-    dbSyntaxError: false     /* true nach SyntaxError -> Toast "Platzhalter" */
+    dbSyntaxError: false,    /* true nach SyntaxError -> Toast "Platzhalter" */
+    factoryBc: {}            /* Task 5: "Fabrikdaten nutzen" pro Patrone (Key sniperAmmoOverrides) */
   };
+
+  /* --------------------------------------------------------------------------
+   * Task 5: "Fabrikdaten nutzen" pro Patrone. Persistenz im dedizierten
+   * localStorage-Key sniperAmmoOverrides (Huelle { v: 1, data: {...} }),
+   * damit bestehende Envelope-Keys unveraendert bleiben.
+   * ------------------------------------------------------------------------*/
+  var AMMO_OVERRIDES_KEY = 'sniperAmmoOverrides';
+  function loadFactoryBc() {
+    try {
+      var raw = localStorage.getItem(AMMO_OVERRIDES_KEY);
+      if (!raw) return;
+      var j = JSON.parse(raw);
+      var d = j && typeof j === 'object' ? (j.data && typeof j.data === 'object' ? j.data : j) : null;
+      if (d) Object.keys(d).forEach(function (k) { state.factoryBc[k] = !!d[k]; });
+    } catch (e) { /* beschadigter Eintrag: Defaults (Fabrikdaten an) */ }
+  }
+  function saveFactoryBc() {
+    try {
+      localStorage.setItem(AMMO_OVERRIDES_KEY, JSON.stringify({ v: 1, savedAt: new Date().toISOString(), data: state.factoryBc }));
+    } catch (e) { /* Speicher voll / privat: Schaltzustand nur fluechtig */ }
+  }
+  function factoryBcOn(type, caliber, name) {
+    var k = type + '::' + caliber + '::' + name;
+    return state.factoryBc[k] !== false; /* Default: Fabrikdaten nutzen */
+  }
+  function setFactoryBc(type, caliber, name, on) {
+    state.factoryBc[type + '::' + caliber + '::' + name] = !!on;
+    saveFactoryBc();
+  }
 
   /* --------------------------------------------------------------------------
    * Wetter-Provider-Konfiguration (Task 7: Multi-Provider mit Fallback-Kette)
@@ -713,6 +748,23 @@
     if (!isFinite(bc) || bc < 0.08 || bc > 1.0) return null;
     return Math.round(bc * 1000) / 1000;
   }
+
+  /* Oeffentliche Engine-API (Task 5): schaetzt den G1-BC direkt aus dem
+     V0–V300-Geschwindigkeitsverlauf. Signature gemaess Arbeitsanweisung:
+     estimateBcFromVelocity(v0, velocities, distances [, weightGr]).
+     Fehlendes Gewicht: Standardgewicht des Kalibers (CALIBER_META_*), sonst
+     150 gr als neutraler Mittelwert. Rueckgabe: Zahl oder null. */
+  function estimateBcFromVelocity(v0, velocities, distances, weightGr) {
+    var w = num(weightGr);
+    if (w == null) {
+      var mLong = (window.CALIBER_META_LONG || {})[state.sel && state.sel.long && state.sel.long.caliber];
+      var mShort = (window.CALIBER_META_SHORT || {})[state.sel && state.sel.short && state.sel.short.caliber];
+      var m = mLong || mShort;
+      w = m && m.standardWeight != null ? +m.standardWeight : 150;
+    }
+    return estimateBcFromRef(num(v0), w, distances || [], velocities || []);
+  }
+  window.estimateBcFromVelocity = estimateBcFromVelocity;
   /* Wendet die Fallback-Engine auf die geladene DB an (einmalig beim Boot). */
   function applyBcFallbackToDatabases() {
     ['long', 'short'].forEach(function (type) {
@@ -726,10 +778,21 @@
         var weight = m.weight != null ? m.weight : (m.standardWeight != null ? m.standardWeight : null);
         list.forEach(function (e) {
           if (!e || typeof e !== 'object') return;
-          if (e.bcG1 == null && e.generic !== true && Array.isArray(e.ref && e.ref.distances) && e.ref.v && e.ref.v.length) {
+          /* Task 5: zusaetzlich zur DB-Variablen "bcG1" (Referenzwert der
+             Fabrikdaten) den intern aus ref.v geschaetzten BC ablegen.
+             Die UI zeigt weiterhin "--" fuer bcG1 === null; der Schaetzung-
+             wert wird nur in calcFor()/fastCalcAt() intern benutzt. */
+          var hasV = Array.isArray(e.ref && e.ref.distances) && e.ref.v && e.ref.v.length;
+          if (e.bcEstimated == null && hasV) {
+            var w0 = e.g != null ? e.g : weight;
+            var est0 = estimateBcFromRef(num(e.v0), num(w0), e.ref.distances, e.ref.v);
+            if (est0 !== null) e.bcEstimated = est0;
+          }
+          if (e.bcG1 == null && e.generic !== true && hasV) {
             var w = e.g != null ? e.g : weight;
-            var est = estimateBcFromRef(num(e.v0), num(w), e.ref.distances, e.ref.v);
-            if (est !== null) { e.bcEstimated = est; state.dbIssues.push(type + '/' + caliber + '/' + (e.n || '?') + ': BC geschaetzt ' + est); }
+            var est = e.bcEstimated != null ? e.bcEstimated
+              : estimateBcFromRef(num(e.v0), num(w), e.ref.distances, e.ref.v);
+            if (est !== null) { state.dbIssues.push(type + '/' + caliber + '/' + (e.n || '?') + ': BC geschaetzt ' + est); }
           }
         });
       });
@@ -767,13 +830,22 @@
         try {
           new Function(repaired)();
         } catch (err) {
+          /* Kritischer Blocker-Fall (Task 1): kaputter DB-Quelltext darf die
+             App nie zum Absturz bringen. Bei SyntaxError bleibt die aus dem
+             <script>-Tag evtl. vorhandene (oder gar keine) Fenster-Version
+             stehen; der Boot zeigt den Toast "Munitionsdaten beschadigt,
+             nutze Platzhalter" und die Fallback-Engine uebernimmt die BCs.
+             Console-Warn statt uncaught error — kein Error-Spam. */
           if (err instanceof SyntaxError) {
             state.dbSyntaxError = true;
-            console.warn('[DB] SyntaxError in ' + url + ' — reparierter Fallback-Pfad aktiv.');
-            /* Letzter Ausweg: reine JSON-Inseln extrahieren statt abzubrechen. */
-            var m = repaired.match(/window\.[A-Za-z_]+\s*=\s*[\{\[]/);
-            if (!m) throw err;
-          } else { throw err; }
+            console.warn('[DB] SyntaxError in ' + url + ': ' + err.message +
+              ' — Platzhalter-/Fallback-Pfad aktiv (App laeuft weiter).');
+          } else {
+            /* Laufzeitfehler im DB-Skript ebenfalls abfangen: als Schaden
+               werten, aber nicht als harten Fehler durchreichen. */
+            state.dbSyntaxError = true;
+            console.warn('[DB] Ausführungsfehler in ' + url + ': ' + (err && err.message || err));
+          }
         }
         varNames.forEach(function (vn) {
           if (window[vn] && typeof window[vn] === 'object') deepTrimDb(window[vn], 0);
@@ -972,17 +1044,24 @@
     var e = sel.entry;
     var meta = (metaOf(sel.type) || {})[sel.caliber] || {};
     var profile = activeProfile();
-    var refOnly = e.generic === true || e.bcG1 == null;
-    var out = { sel: sel, refOnly: refOnly, noV0: e.v0 == null, result: null, g7Fallback: false };
+    /* Task 1/5: bcG1 === null -> intern aus dem V-Verlauf geschaetzter BC
+       (bcEstimated). Die UI zeigt weiterhin "--"; nur die Rechnung nutzt den
+       Schaetzwert, damit die App mit der kaputten DB berechenbar bleibt. */
+    var effBc = e.bcG1 != null ? e.bcG1 : (e.bcEstimated != null ? e.bcEstimated : null);
+    /* Task 5: "Fabrikdaten nutzen" — aus ist immer der geschaetzte BC gefragt,
+       falls einer existiert; an ist der Herstellerwert (Default). */
+    if (!factoryBcOn(sel.type, sel.caliber, e.n) && e.bcEstimated != null) effBc = e.bcEstimated;
+    var refOnly = e.generic === true || effBc == null;
+    var out = { sel: sel, refOnly: refOnly, noV0: e.v0 == null, result: null, baseline: null, g7Fallback: false };
     if (refOnly || e.v0 == null) return out;
     var model = state.shot.dragModel;
-    var bc = e.bcG1;
+    var bc = effBc;
     if (model === 'G7') {
       if (e.bcG7 != null) bc = e.bcG7;
       else { model = 'G1'; out.g7Fallback = true; }
     }
     var maxRange = sel.type === 'short' ? 100 : (state.shot.extended ? 1000 : 300);
-    out.result = B.computeTrajectory({
+    var baseArgs = {
       v0Ms: e.v0, bc: bc, dragModel: model, weightGr: e.g,
       diameterIn: meta.diameterInch != null ? meta.diameterInch : null,
       twistIn: profile && profile.twistIn != null ? profile.twistIn : null,
@@ -996,7 +1075,14 @@
       latitudeDeg: num(state.env.latitudeDeg), azimuthDeg: num(state.env.azimuthDeg) || 0,
       enableCoriolis: state.env.enableCoriolis, enableSpinDrift: state.env.enableSpinDrift,
       clickUnit: state.shot.clickUnit
-    });
+    };
+    out.result = B.computeTrajectory(baseArgs);
+    /* Task 6: Basislauf OHNE Coriolis als Referenz fuer Delta-Spalte und
+       Chart-Overlay. Nur bei aktivem Effekt noetig — sonst kein Doppellauf. */
+    if (state.env.enableCoriolis && num(state.env.latitudeDeg) !== null) {
+      var noCor = Object.assign({}, baseArgs, { enableCoriolis: false });
+      try { out.baseline = B.computeTrajectory(noCor); } catch (err) { out.baseline = null; }
+    }
     return out;
   }
 
@@ -1010,11 +1096,14 @@
   function fastCalcAt(sel, rangeM) {
     if (!sel) return null;
     var e = sel.entry;
-    if (e.generic === true || e.bcG1 == null || e.v0 == null) return null;
+    /* Task 1/5: interne BC-Fallback-Kette wie in calcFor (UI zeigt "--"). */
+    var effBc = e.bcG1 != null ? e.bcG1 : (e.bcEstimated != null ? e.bcEstimated : null);
+    if (!factoryBcOn(sel.type, sel.caliber, e.n) && e.bcEstimated != null) effBc = e.bcEstimated;
+    if (e.generic === true || effBc == null || e.v0 == null) return null;
     var meta = (metaOf(sel.type) || {})[sel.caliber] || {};
     var profile = activeProfile();
     var model = state.shot.dragModel;
-    var bc = e.bcG1;
+    var bc = effBc;
     if (model === 'G7') { if (e.bcG7 != null) bc = e.bcG7; else model = 'G1'; }
     var r = Math.max(5, Math.min(2000, Math.round(num(rangeM) || 0)));
     var res = B.computeTrajectory({
@@ -1114,17 +1203,32 @@
     var muzzleCalcV = e.v0, muzzleCalcE = res ? res.muzzleEnergyJ : null;
 
     var calcRows = '', refRows = '';
+    /* Task 6: Coriolis-Basislauf (ohne Effekt) als Delta-Referenz. */
+    var corOn = state.env.enableCoriolis && calcOut.baseline && calcOut.baseline.samples;
+    var baseSamples = {};
+    if (corOn) calcOut.baseline.samples.forEach(function (s) { baseSamples[s.dM] = s; });
     grid.forEach(function (d) {
       var s = samples[d] || null;
       var r = refs[d] || { v: null, e: null };
       var dropRef = drops[d] != null ? drops[d] : null;
       if (res && !calcOut.refOnly && !calcOut.noV0) {
+        var b = corOn ? (baseSamples[d] || null) : null;
+        var dDrop = s && b && s.dropCm != null && b.dropCm != null ? s.dropCm - b.dropCm : null;
+        var dDrift = s && b && s.totalDriftCm != null && b.totalDriftCm != null ? s.totalDriftCm - b.totalDriftCm : null;
+        var cellCls = 'num' + (corOn ? ' cor-cell' : '');
+        var tipDrop = corOn && dDrop !== null ? ' title="' + esc(t('drop')) + ': +' + fmt(dDrop, 1) + ' cm Coriolis-Abweichung"' : '';
+        var tipDrift = corOn && dDrift !== null ? ' title="' + esc(t('drift')) + ': ' + (dDrift >= 0 ? '+' : '') + fmt(dDrift, 1) + ' cm Coriolis-Abweichung"' : '';
         calcRows += '<tr><td class="num">' + dispDist(d) + '</td>' +
           '<td class="num">' + dispVel(s ? s.vMs : null) + diffBadge(s ? s.vMs : null, r.v) + '</td>' +
           '<td class="num">' + dispEn(s ? s.energyJ : null) + diffBadge(s ? s.energyJ : null, r.e) + '</td>' +
-          '<td class="num strong">' + dispLen(s ? s.dropCm : null) + '</td>' +
+          '<td class="' + cellCls + '"' + tipDrop + '>' + dispLen(s ? s.dropCm : null) + '</td>' +
           '<td class="num">' + fmt(s ? s.tofS : null, 3) + '</td>' +
-          '<td class="num">' + dispLen(s ? s.totalDriftCm : null) + '</td>' +
+          '<td class="' + cellCls + '"' + tipDrift + '>' + dispLen(s ? s.totalDriftCm : null) + '</td>' +
+          (corOn ? '<td class="num cor-delta">' +
+            (dDrop === null && dDrift === null ? '–'
+              : '<span class="sub">Δ↓</span>' + (dDrop === null ? '–' : (dDrop >= 0 ? '+' : '') + dispLen(dDrop, 1)) +
+                '<span class="sub">Δ→</span>' + (dDrift === null ? '–' : (dDrift >= 0 ? '+' : '') + dispLen(dDrift, 1))) +
+            '</td>' : '') +
           '<td class="num">' + (s && s.clicks != null ? s.clicks : '–') +
             '<span class="sub">' + (s ? fmt(state.shot.clickUnit === 'moa25' ? s.elevMoa : s.elevMil, 2) : '–') +
             (state.shot.clickUnit === 'moa25' ? ' MOA' : ' MIL') + '</span></td></tr>';
