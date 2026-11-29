@@ -1697,6 +1697,8 @@ input[type="date"].input { font-family: var(--font-num); }
 
 /* --- Schnell-Dashboard ---------------------------------------------------- */
 #sec-fast .fast-card { padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+.fast-type-row .segmented { margin: 0; }
+.fast-type-row .seg-btn { min-height: 44px; }
 .fast-ammo-row { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(0, 1.8fr); gap: 10px; }
 .fast-weather { display: flex; flex-direction: column; gap: 8px; border-top: 1px dashed var(--line-soft); padding-top: 8px; }
 .fast-weather-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }

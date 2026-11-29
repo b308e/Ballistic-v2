@@ -1203,9 +1203,15 @@
     var rangeDisp = isImp() ? Math.round(B.convert.mToYd(state.fast.rangeM)) : state.fast.rangeM;
     var quicks = isImp() ? [100, 200, 300, 500] : [100, 200, 300, 500, 800];
 
+    var wt = state.weaponType;
     var html =
       '<div class="fast-card card">' +
-        /* Patrone */
+        /* Patrone: Waffentyp + Kaliber + Laborierung, direkt waehrend der
+           Eingabe umschaltbar (kein Scrollen zum Rechner-Noetig). */
+        '<div class="fast-type-row"><div class="segmented" role="tablist">' +
+          '<button class="seg-btn' + (wt === 'long' ? ' active' : '') + '" data-action="weapon-type" data-type="long">' + esc(t('tabLong')) + '</button>' +
+          '<button class="seg-btn' + (wt === 'short' ? ' active' : '') + '" data-action="weapon-type" data-type="short">' + esc(t('tabShort')) + '</button>' +
+        '</div></div>' +
         '<div class="fast-ammo-row">' +
           '<label class="field fast-cal"><span class="field-label">' + esc(t('caliber')) + '</span>' +
             selectHtml('ammo.caliber', cals.map(function (c) { return { value: c, label: c }; }), selA ? selA.caliber : '') + '</label>' +
@@ -2251,7 +2257,7 @@
           state.weaponType = type;
           state.shot.zeroM = null; // Zero-Standard je Typ: 100 m lang, 25 m kurz.
           state.shot.sightHeightCm = null;
-          persistSettings(); renderCalcSection();
+          persistSettings(); renderCalcSection(); renderFastSection();
         }
         break;
       }
@@ -2372,11 +2378,11 @@
       case 'ammo.caliber':
         state.sel[state.weaponType].caliber = value;
         state.sel[state.weaponType].name = null;
-        persistSettings(); renderAmmoSelects(); renderResults(); break;
+        persistSettings(); renderAmmoSelects(); renderResults(); renderFastSection(); break;
       case 'ammo.loading': {
         var sel = resolveSelection(state.weaponType, state.sel[state.weaponType]);
         if (sel && sel.list[+value]) state.sel[state.weaponType].name = sel.list[+value].entry.n;
-        persistSettings(); renderResults(); break;
+        persistSettings(); renderResults(); renderFastResults(); break;
       }
       case 'compareOn':
         state.compareOn = !!value; persistSettings(); renderCompareSelects(); renderResults(); break;
