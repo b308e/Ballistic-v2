@@ -226,7 +226,9 @@
     weatherNeedsKey: ['%1 benötigt einen API-Key (Einstellungen).', '%1 requires an API key (settings).'],
     /* --- Standort-Manager --- */
     locationsTitle: ['Eigene Standorte', 'Custom locations'],
+    locationsHint: ['Revier oder Schießstand mit exakten GPS-Koordinaten anlegen. Favoriten (★) erscheinen zuerst im Dashboard-Dropdown.', 'Create a range or hunting ground with exact GPS coordinates. Favorites (★) appear first in the dashboard dropdown.'],
     newLocation: ['Neuer Standort', 'New location'],
+    useLocation: ['Übernehmen', 'Use'],
     locName: ['Name (z. B. Revier Nord)', 'Name (e.g. North Range)'],
     locLat: ['Breitengrad (°)', 'Latitude (°)'],
     locLon: ['Längengrad (°)', 'Longitude (°)'],
@@ -482,6 +484,16 @@
   }
   function saveLocations() {
     try { localStorage.setItem(LOC_KEY, JSON.stringify(state.locations)); } catch (e) {}
+  }
+  /* Robuste Normalisierung (Import/Load): unbekannte Eintraege fallen raus. */
+  function sanitizeLocations(arr) {
+    if (!Array.isArray(arr)) return [];
+    return arr.filter(function (l) { return l && typeof l.name === 'string' && l.name && isFinite(+l.lat) && isFinite(+l.lon); })
+      .map(function (l) {
+        return { id: l.id || ('loc-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)),
+                 name: String(l.name).slice(0, 60), lat: +l.lat, lon: +l.lon,
+                 alt: l.alt != null && isFinite(+l.alt) ? +l.alt : null, fav: !!l.fav };
+      });
   }
   function loadWeatherPrefs() {
     try {
@@ -1021,6 +1033,124 @@
     persistSettings(); refreshShotInputs(); renderResults(); renderFastSection();
   }
 
+  /* Passend zum gespeicherten Ort den Wert im Dashboard-Dropdown vorwaehlen. */
+  function locateSelectedValue(name) {
+    if (!name) return '';
+    for (var i = 0; i < state.locations.length; i++) {
+      if (state.locations[i].name === name) return 'L' + i;
+    }
+    for (var c = 0; c < CITIES.length; c++) {
+      if (CITIES[c].n + ' (' + CITIES[c].c + ')' === name) return 'C' + c;
+    }
+    return '';
+  }
+
+  /* --------------------------------------------------------------------------
+   * Standort-Manager: eigene Standorte (Revier, Schiessstand) mit exakten
+   * Koordinaten + Hoehe, Favoriten-Priorisierung, Loeschen via Undo-Toast.
+   * Persistenz: localStorage-Key sniperLocations (wird nie geloescht).
+   * ------------------------------------------------------------------------*/
+  function renderLocations() {
+    var sec = document.getElementById('sec-locations');
+    if (!sec) return;
+    var locs = state.locations.slice().sort(function (a, b) { return (b.fav ? 1 : 0) - (a.fav ? 1 : 0); });
+    var rows = locs.map(function (l) {
+      var idx = state.locations.indexOf(l);
+      return '<div class="loc-item card">' +
+        '<div class="loc-main">' +
+          '<span class="loc-name">' + (l.fav ? '★ ' : '') + esc(l.name) + '</span>' +
+          '<span class="hint">' + fmt(l.lat, 5) + ', ' + fmt(l.lon, 5) +
+          (l.alt != null && isFinite(l.alt) ? ' · ' + fmt(l.alt, 0) + ' m' : '') + '</span>' +
+        '</div>' +
+        '<div class="loc-actions">' +
+          '<label class="loc-fav"><input type="checkbox" data-field="loc.fav" data-id="' + l.id + '"' + (l.fav ? ' checked' : '') + '> ' + esc(t('locFav')) + '</label>' +
+          '<button class="btn btn-small" data-action="use-location" data-id="' + l.id + '">' + esc(t('useLocation')) + '</button>' +
+          '<button class="btn btn-danger btn-small" data-action="del-location" data-id="' + l.id + '">' + esc(t('delete')) + '</button>' +
+        '</div></div>';
+    }).join('');
+
+    sec.innerHTML =
+      '<div class="card"><h3>' + esc(t('locationsTitle')) + '</h3>' +
+      '<p class="hint">' + esc(t('locationsHint')) + '</p>' +
+      '<div class="field-grid">' +
+        '<label class="field"><span class="field-label">' + esc(t('locName')) + '</span><input id="loc-name" class="input" type="text" maxlength="60"></label>' +
+        '<label class="field"><span class="field-label">' + esc(t('locLat')) + '</span><input id="loc-lat" class="input" type="number" inputmode="decimal" step="0.00001" min="-90" max="90"></label>' +
+        '<label class="field"><span class="field-label">' + esc(t('locLon')) + '</span><input id="loc-lon" class="input" type="number" inputmode="decimal" step="0.00001" min="-180" max="180"></label>' +
+        '<label class="field"><span class="field-label">' + esc(t('locAlt')) + '</span><input id="loc-alt" class="input" type="number" inputmode="numeric" step="1"></label>' +
+      '</div>' +
+      '<label class="field checkbox-row"><input id="loc-fav" type="checkbox"> <span>' + esc(t('locFav')) + '</span></label>' +
+      '<div class="btn-row wrap">' +
+        '<button class="btn btn-primary" data-action="add-location">＋ ' + esc(t('saveLocation')) + '</button>' +
+        '<button class="btn" data-action="gps-fill-loc">📍 ' + esc(t('gps')) + '</button>' +
+      '</div></div>' +
+      (locs.length ? rows : '<div class="card"><p class="hint">' + esc(t('noLocations')) + '</p></div>');
+  }
+
+  function addLocationFromForm() {
+    var nameEl = document.getElementById('loc-name');
+    var latEl = document.getElementById('loc-lat');
+    var lonEl = document.getElementById('loc-lon');
+    var altEl = document.getElementById('loc-alt');
+    var favEl = document.getElementById('loc-fav');
+    var name = nameEl ? String(nameEl.value || '').trim() : '';
+    var lat = latEl ? num(latEl.value) : null;
+    var lon = lonEl ? num(lonEl.value) : null;
+    var alt = altEl ? num(altEl.value) : null;
+    if (!name || lat === null || lon === null || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+      toast(t('locInvalid')); return;
+    }
+    state.locations.push({
+      id: 'loc-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      name: name, lat: lat, lon: lon, alt: alt, fav: !!(favEl && favEl.checked)
+    });
+    saveLocations();
+    renderLocations(); renderFastSection();
+    toast(t('locationSaved'));
+  }
+
+  function useLocationById(id) {
+    var l = null;
+    for (var i = 0; i < state.locations.length; i++) if (state.locations[i].id === id) { l = state.locations[i]; break; }
+    if (!l) return;
+    state.env.latitudeDeg = l.lat;
+    if (l.alt != null && isFinite(l.alt)) state.env.altitudeM = l.alt;
+    state.env.locationName = l.name;
+    state.gpsLon = l.lon;
+    persistSettings(); refreshShotInputs(); renderResults(); renderFastSection();
+    showSection('fast');
+  }
+
+  function deleteLocationById(id) {
+    var idx = -1;
+    for (var i = 0; i < state.locations.length; i++) if (state.locations[i].id === id) { idx = i; break; }
+    if (idx < 0) return;
+    var removed = state.locations.splice(idx, 1)[0];
+    saveLocations(); renderLocations(); renderFastSection();
+    toast(t('locationDeleted'), t('undo'), function () {
+      state.locations.splice(Math.min(idx, state.locations.length), 0, removed);
+      saveLocations(); renderLocations(); renderFastSection();
+      toast(t('restored'));
+    });
+  }
+
+  function toggleLocationFav(id, on) {
+    for (var i = 0; i < state.locations.length; i++) {
+      if (state.locations[i].id === id) { state.locations[i].fav = !!on; break; }
+    }
+    saveLocations(); renderLocations(); renderFastSection();
+  }
+
+  function fillLocFormFromGps() {
+    if (!navigator.geolocation) { toast(t('gpsError')); return; }
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      var latEl = document.getElementById('loc-lat');
+      var lonEl = document.getElementById('loc-lon');
+      if (latEl) latEl.value = pos.coords.latitude.toFixed(5);
+      if (lonEl) lonEl.value = pos.coords.longitude.toFixed(5);
+      toast(t('gpsOk'));
+    }, function () { toast(t('gpsError')); }, { timeout: 8000, maximumAge: 60000 });
+  }
+
   /* --------------------------------------------------------------------------
    * Fast-Start-Dashboard: Patrone + Wetter kompakt + Distanz groß, direkt
    * darunter die drei großen Korrekturwerte. Kein Scrollen nötig.
@@ -1036,6 +1166,7 @@
     var selA = resolveSelection(state.weaponType, state.sel[state.weaponType]);
     var cals = calibersOf(state.weaponType);
     var loadings = selA ? selA.list : [];
+    var locSelVal = state.env.locationName ? locateSelectedValue(state.env.locationName) : '';
     var rangeDisp = isImp() ? Math.round(B.convert.mToYd(state.fast.rangeM)) : state.fast.rangeM;
     var quicks = isImp() ? [100, 200, 300, 500] : [100, 200, 300, 500, 800];
 
@@ -1061,7 +1192,7 @@
             '<label class="field"><span class="mini-lbl">' + esc(t('windDir')) + '</span><input class="input" type="number" inputmode="numeric" step="5" min="0" max="360" data-field="env.windAngleDeg" value="' + (num(state.env.windAngleDeg) || 0) + '"></label>' +
           '</div>' +
           '<div class="fast-geo-row">' +
-            selectHtml('location-pick', locationOptions(), '', ' id="location-select"') +
+            selectHtml('location-pick', locationOptions(), locSelVal, ' id="location-select"') +
             '<button class="btn btn-small" data-action="gps">📍 GPS</button>' +
             '<button class="btn btn-small" data-action="weather">☁ ' + esc(t('fetchWeather')) + '</button>' +
           '</div>' +
@@ -1460,6 +1591,19 @@
         '<label class="field"><span class="field-label">' + esc(t('view')) + '</span>' +
           selectHtml('set.view', [{ value: 'full', label: t('viewFull') }, { value: 'compact', label: t('viewCompact') }], state.view) + '</label>' +
         '</div></div>' +
+      '<div class="card"><h3>' + esc(t('weatherProvider')) + '</h3>' +
+        '<div class="field-grid">' +
+        '<label class="field"><span class="field-label">' + esc(t('weatherProvider')) + '</span>' +
+          selectHtml('set.provider', WEATHER_PROVIDERS.map(function (p) {
+            return { value: p.id, label: p.label + (p.needsKey ? ' · Key' : '') };
+          }), state.weatherProvider) + '</label>' +
+        (providerNeedsKey(state.weatherProvider)
+          ? '<label class="field"><span class="field-label">' + esc(t('weatherApiKey')) + ' · ' + esc(providerLabel(state.weatherProvider)) + '</span>' +
+            '<input class="input" type="password" autocomplete="off" data-field="set.wkey" data-provider="' + esc(state.weatherProvider) + '" value="' + esc(state.weatherKeys[state.weatherProvider] || '') + '"></label>'
+          : '') +
+        '</div>' +
+        '<p class="hint">' + esc(t('weatherApiKeyHint')) + '</p>' +
+        '<p class="hint">☁ ' + esc(t('weatherFallback').replace('%1', providerLabel(state.weatherProvider))) + '</p></div>' +
       '<div class="card"><h3>' + esc(t('dbVersions')) + '</h3>' +
         '<div class="chips">' + chip(t('dbLong'), vl) + chip(t('dbShort'), vs) + '</div>' +
         (stub ? '<div class="notice notice-warn">' + esc(t('stubWarning')) + '</div>' : '') +
@@ -1469,6 +1613,7 @@
         '<button class="btn" data-action="export" data-what="profiles">⬇ ' + esc(t('exportProfiles')) + '</button>' +
         '<button class="btn" data-action="export" data-what="overrides">⬇ ' + esc(t('exportOverrides')) + '</button>' +
         '<button class="btn" data-action="export" data-what="logbook">⬇ ' + esc(t('exportLogbook')) + '</button>' +
+        '<button class="btn" data-action="export" data-what="locations">⬇ ' + esc(t('exportLocations')) + '</button>' +
         '<button class="btn" data-action="export" data-what="all">⬇ ' + esc(t('exportAll')) + '</button>' +
         '<button class="btn btn-primary" data-action="import">⬆ ' + esc(t('importData')) + '</button>' +
         '<button class="btn btn-danger" data-action="reset-all">🗑 ' + esc(t('resetAll')) + '</button>' +
@@ -1702,39 +1847,113 @@
     persistSettings(); renderCalcSection();
   }
 
+  /* --------------------------------------------------------------------------
+   * Multi-Provider-Wetterabruf: fetchWeatherProvider baut je Dienst die URL,
+   * normalisiert Temp / Druck / Feuchte / Wind und faellt bei Fehlern auto-
+   * matisch auf Open-Meteo zurueck. API-Keys (OWM, WeatherAPI, Meteoblue)
+   * liegen nur im localStorage (Key sniperWeatherProvider), nie im Export.
+   * Wetter-APIs werden nie gecacht (cache: no-store; sw.js umgeht sie).
+   * ------------------------------------------------------------------------*/
+  function weatherUrlFor(provider, lat, lon, key) {
+    if (provider === 'openweathermap') {
+      return 'https://api.openweathermap.org/data/2.5/weather?lat=' + encodeURIComponent(lat) +
+        '&lon=' + encodeURIComponent(lon) + '&units=metric&appid=' + encodeURIComponent(key || '');
+    }
+    if (provider === 'weatherapi') {
+      return 'https://api.weatherapi.com/v1/current.json?key=' + encodeURIComponent(key || '') +
+        '&q=' + lat + ',' + lon;
+    }
+    if (provider === 'meteoblue') {
+      return 'https://a.meteoblue.com/v1/current?lat=' + lat + '&lon=' + lon +
+        '&mbl_key=' + encodeURIComponent(key || '');
+    }
+    return 'https://api.open-meteo.com/v1/forecast?latitude=' + lat + '&longitude=' + lon +
+      '&current=temperature_2m,relative_humidity_2m,surface_pressure,wind_speed_10m,wind_direction_10m&wind_speed_unit=ms';
+  }
+
+  function normalizeWeather(provider, j) {
+    var w = null;
+    if (provider === 'openweathermap') {
+      var main = j && j.main, wind = j && j.wind;
+      if (!main) return null;
+      w = { tempC: num(main.temp), pressureHpa: num(main.pressure), humidityPct: num(main.humidity),
+            windSpeedMs: wind ? num(wind.speed) : 0, windDirDeg: wind ? num(wind.deg) : null };
+    } else if (provider === 'weatherapi') {
+      var cur = j && j.current;
+      if (!cur) return null;
+      w = { tempC: num(cur.temp_c), pressureHpa: num(cur.pressure_mb), humidityPct: num(cur.humidity),
+            windSpeedMs: cur.wind_kph != null ? num(cur.wind_kph) / 3.6 : 0, windDirDeg: num(cur.wind_degree) };
+    } else if (provider === 'meteoblue') {
+      if (!j || j.temperature == null) return null;
+      w = { tempC: num(j.temperature), pressureHpa: num(j.pressure), humidityPct: num(j.humidity),
+            windSpeedMs: num(j.wind_speed), windDirDeg: num(j.wind_direction) };
+    } else {
+      var c = j && j.current;
+      if (!c) return null;
+      w = { tempC: num(c.temperature_2m), humidityPca: undefined, pressureHpa: num(c.surface_pressure),
+            humidityPct: num(c.relative_humidity_2m), windSpeedMs: num(c.wind_speed_10m),
+            windDirDeg: num(c.wind_direction_10m) };
+      delete w.humidityPca;
+    }
+    if (!w || w.tempC === null || !isFinite(w.tempC)) return null;
+    if (w.windSpeedMs === null || !isFinite(w.windSpeedMs)) w.windSpeedMs = 0;
+    return w;
+  }
+
+  function fetchWeatherFrom(provider, lat, lon) {
+    var key = state.weatherKeys[provider] || '';
+    if (provider !== 'open-meteo' && providerNeedsKey(provider) && !key) {
+      return Promise.reject(new Error('needs-key'));
+    }
+    var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 10000) : null;
+    return fetch(weatherUrlFor(provider, lat, lon, key), { cache: 'no-store', signal: ctrl ? ctrl.signal : undefined })
+      .then(function (r) { if (!r.ok) throw new Error('http'); return r.json(); })
+      .then(function (j) {
+        if (timer) clearTimeout(timer);
+        var w = normalizeWeather(provider, j);
+        if (!w) throw new Error('data');
+        w.provider = provider;
+        return w;
+      }, function (e) { if (timer) clearTimeout(timer); throw e; });
+  }
+
+  function applyWeather(w, lat, lon) {
+    state.env.tempC = w.tempC;
+    if (w.humidityPct !== null && w.humidityPct !== undefined) state.env.humidityPct = w.humidityPct;
+    if (w.pressureHpa !== null && w.pressureHpa !== undefined) state.env.pressureHpa = w.pressureHpa;
+    state.env.windSpeedMs = w.windSpeedMs || 0;
+    if (w.windDirDeg !== null && w.windDirDeg !== undefined) {
+      state.env.windAngleDeg = Math.round((w.windDirDeg - (num(state.env.azimuthDeg) || 0) + 360) % 360);
+    }
+    state.lastWeather = {
+      tempC: w.tempC, humidityPct: w.humidityPct, pressureHpa: w.pressureHpa,
+      windSpeedMs: w.windSpeedMs, windDirDeg: w.windDirDeg, provider: w.provider,
+      location: state.env.locationName || (lat + ',' + lon),
+      time: new Date().toLocaleTimeString(state.lang === 'de' ? 'de-DE' : 'en-US', { hour: '2-digit', minute: '2-digit' })
+    };
+    persistSettings(); renderCalcSection(); renderFastSection();
+  }
+
   function fetchWeather() {
     var lat = num(state.env.latitudeDeg);
     var lon = num(state.gpsLon);
     if (lat === null || lon === null) { toast(t('gpsError')); return; }
-    var url = 'https://api.open-meteo.com/v1/forecast?latitude=' + lat + '&longitude=' + lon +
-      '&current=temperature_2m,relative_humidity_2m,surface_pressure,wind_speed_10m,wind_direction_10m&wind_speed_unit=ms';
-    var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 10000) : null;
-    // Wetter-API wird NIE gecacht: cache 'no-store', Service Worker umgeht sie ebenfalls.
-    fetch(url, { cache: 'no-store', signal: ctrl ? ctrl.signal : undefined })
-      .then(function (r) { if (!r.ok) throw new Error('http'); return r.json(); })
-      .then(function (j) {
-        if (timer) clearTimeout(timer);
-        var c = j && j.current;
-        if (!c) throw new Error('data');
-        state.env.tempC = num(c.temperature_2m);
-        state.env.humidityPct = num(c.relative_humidity_2m);
-        state.env.pressureHpa = num(c.surface_pressure);
-        state.env.windSpeedMs = num(c.wind_speed_10m) || 0;
-        var absDir = num(c.wind_direction_10m);
-        if (absDir !== null) {
-          state.env.windAngleDeg = Math.round((absDir - (num(state.env.azimuthDeg) || 0) + 360) % 360);
+    var provider = state.weatherProvider || 'open-meteo';
+    /* Key-basierter Dienst ohne Key: direkt transparent auf Open-Meteo. */
+    if (providerNeedsKey(provider) && !(state.weatherKeys[provider] || '')) provider = 'open-meteo';
+    fetchWeatherFrom(provider, lat, lon)
+      .then(function (w) { applyWeather(w, lat, lon); toast(t('weatherLoaded')); })
+      .catch(function () {
+        if (provider !== 'open-meteo') {
+          /* Fallback: gewaehlter Provider fehlgeschlagen -> automatisch Open-Meteo. */
+          fetchWeatherFrom('open-meteo', lat, lon)
+            .then(function (w) { applyWeather(w, lat, lon); toast(t('weatherFallback').replace('%1', providerLabel(provider))); })
+            .catch(function () { toast(t('weatherError')); });
+        } else {
+          toast(t('weatherError'));
         }
-        state.lastWeather = {
-          tempC: num(c.temperature_2m), humidityPct: num(c.relative_humidity_2m),
-          pressureHpa: num(c.surface_pressure), windSpeedMs: num(c.wind_speed_10m),
-          windDirDeg: absDir, location: state.env.locationName || (lat + ',' + lon),
-          time: new Date().toLocaleTimeString(state.lang === 'de' ? 'de-DE' : 'en-US', { hour: '2-digit', minute: '2-digit' })
-        };
-        persistSettings(); renderCalcSection();
-        toast(t('weatherLoaded'));
-      })
-      .catch(function () { if (timer) clearTimeout(timer); toast(t('weatherError')); });
+      });
   }
 
   /* Kompass: 5 Messungen in 2 Sekunden, Kreismittelwert, Ampel 3°/8°. */
@@ -1789,7 +2008,8 @@
     if (what === 'profiles') payload.data = state.profiles;
     else if (what === 'overrides') payload.data = state.overrides;
     else if (what === 'logbook') payload.data = state.logbook;
-    else payload.data = { profiles: state.profiles, overrides: state.overrides, logbook: state.logbook };
+    else if (what === 'locations') payload.data = state.locations;
+    else payload.data = { profiles: state.profiles, overrides: state.overrides, logbook: state.logbook, locations: state.locations };
     try {
       var blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
       var a = document.createElement('a');
@@ -1816,12 +2036,17 @@
         } else if (j.type === 'logbook' && Array.isArray(j.data)) {
           state.logbook = j.data.filter(function (e) { return e && e.id; });
           saveEnvelope(APP_ID + '.logbook', state.logbook);
+        } else if (j.type === 'locations' && Array.isArray(j.data)) {
+          state.locations = sanitizeLocations(j.data);
+          saveLocations();
         } else if (j.type === 'all' && j.data) {
           if (Array.isArray(j.data.profiles)) { state.profiles = j.data.profiles; saveEnvelope(APP_ID + '.profiles', state.profiles); }
           if (j.data.overrides && typeof j.data.overrides === 'object') { state.overrides = j.data.overrides; saveEnvelope(APP_ID + '.overrides', state.overrides); }
           if (Array.isArray(j.data.logbook)) { state.logbook = j.data.logbook; saveEnvelope(APP_ID + '.logbook', state.logbook); }
+          if (Array.isArray(j.data.locations)) { state.locations = sanitizeLocations(j.data.locations); saveLocations(); }
         } else throw new Error('format');
         renderProfiles(); renderLogbook(); renderAmmoSelects(); renderResults();
+        renderLocations(); renderFastSection();
         toast(t('importOk'));
       } catch (e) { toast(t('importError')); }
     };
@@ -1917,6 +2142,18 @@
       }
       case 'gps': requestGps(); break;
       case 'weather': fetchWeather(); break;
+      case 'fast-quick': {
+        var qm = num(el.getAttribute('data-m'));
+        if (qm !== null && qm > 0) {
+          state.fast.rangeM = Math.max(5, Math.min(2000, Math.round(qm)));
+          saveFastRange(); renderFastSection();
+        }
+        break;
+      }
+      case 'add-location': addLocationFromForm(); break;
+      case 'use-location': useLocationById(el.getAttribute('data-id')); break;
+      case 'del-location': deleteLocationById(el.getAttribute('data-id')); break;
+      case 'gps-fill-loc': fillLocFormFromGps(); break;
       case 'sensor': sensorSnapshot(); break;
       case 'apply-azimuth': {
         if (state.sensor) {
@@ -1978,17 +2215,35 @@
         persistSettings(); renderResults(); break;
       }
       case 'city': if (value !== '') applyCity(+value); break;
+      case 'location-pick': if (value !== '') applyLocationValue(value); break;
+      case 'fast.range': {
+        var fr = num(value);
+        if (fr !== null && fr > 0) {
+          state.fast.rangeM = Math.max(5, Math.min(2000, Math.round(isImp() ? B.convert.ydToM(fr) : fr)));
+          saveFastRange(); renderFastResults();
+        }
+        break;
+      }
+      case 'loc.fav': toggleLocationFav(el.getAttribute('data-id'), !!value); break;
+      case 'set.provider':
+        state.weatherProvider = value; saveWeatherPrefs(); persistSettings(); renderSettings();
+        toast(t('weatherProviderSaved')); break;
+      case 'set.wkey': {
+        var pk = el.getAttribute('data-provider') || state.weatherProvider;
+        state.weatherKeys[pk] = String(value || '').trim();
+        saveWeatherPrefs(); toast(t('weatherProviderSaved')); break;
+      }
       case 'env.windUnit': state.env.windUnit = value; persistSettings(); renderCalcSection(); break;
       case 'env.windSpeed': {
         var v = num(value);
         state.env.windSpeedMs = v === null ? 0 : (state.env.windUnit === 'kmh' ? v / 3.6 : v);
-        persistSettings(); renderResults(); break;
+        persistSettings(); renderResults(); renderFastResults(); break;
       }
-      case 'env.tempC': state.env.tempC = num(value); persistSettings(); renderResults(); break;
-      case 'env.pressureHpa': state.env.pressureHpa = num(value); persistSettings(); renderResults(); break;
-      case 'env.humidityPct': state.env.humidityPct = num(value); persistSettings(); renderResults(); break;
-      case 'env.altitudeM': state.env.altitudeM = num(value); persistSettings(); renderResults(); break;
-      case 'env.latitudeDeg': state.env.latitudeDeg = num(value); persistSettings(); renderResults(); break;
+      case 'env.tempC': state.env.tempC = num(value); persistSettings(); renderResults(); renderFastResults(); break;
+      case 'env.pressureHpa': state.env.pressureHpa = num(value); persistSettings(); renderResults(); renderFastResults(); break;
+      case 'env.humidityPct': state.env.humidityPct = num(value); persistSettings(); renderResults(); renderFastResults(); break;
+      case 'env.altitudeM': state.env.altitudeM = num(value); persistSettings(); renderResults(); renderFastResults(); break;
+      case 'env.latitudeDeg': state.env.latitudeDeg = num(value); persistSettings(); renderResults(); renderFastResults(); break;
       case 'env.azimuthDeg': state.env.azimuthDeg = num(value); persistSettings(); renderResults(); break;
       case 'env.shotAngleDeg': state.env.shotAngleDeg = num(value); persistSettings(); renderResults(); break;
       case 'env.enableCoriolis': state.env.enableCoriolis = !!value; persistSettings(); renderResults(); break;
@@ -2053,6 +2308,11 @@
     root.addEventListener('change', onChange);
     root.addEventListener('input', onInput);
     document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') closeModal(); });
+    /* Eigene Standorte aus localStorage laden und Standort-Tab fuellen,
+       damit renderLocations() auch ohne boolesche env-Werte im change-Handler
+       nie als "undefined" fehlschlaegt. */
+    state.locations = loadLocations();
+    renderLocations();
     document.getElementById('import-file').addEventListener('change', function (ev) {
       if (ev.target.files && ev.target.files[0]) importFile(ev.target.files[0]);
       ev.target.value = '';
