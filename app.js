@@ -452,7 +452,13 @@
    * Wetter-Provder-Konfiguration (abstrahiert in fetchWeather)
    * ------------------------------------------------------------------------*/
   var WEATHER_PROVIDERS = [
-    { id: 'open-meteo', label: 'Open-Meteo', needsKey: false },
+    { id: 'open-meteo', label: 'Open-Meteo (CH/DE)', needsKey: false },
+    { id: 'metno', label: 'MET Norway / Yr (NO)', needsKey: false },
+    { id: 'nws', label: 'NWS · api.weather.gov (nur USA)', needsKey: false },
+    { id: 'brightsky', label: 'Bright Sky · DWD (nur DE)', needsKey: false },
+    { id: 'wttr', label: 'wttr.in (Notnagel)', needsKey: false },
+    { id: 'qweather', label: 'QWeather / HeFeng (CN)', needsKey: true },
+    { id: 'visualcrossing', label: 'Visual Crossing', needsKey: true },
     { id: 'openweathermap', label: 'OpenWeatherMap', needsKey: true },
     { id: 'weatherapi', label: 'WeatherAPI', needsKey: true },
     { id: 'meteoblue', label: 'Meteoblue', needsKey: true }
@@ -1867,6 +1873,34 @@
       return 'https://a.meteoblue.com/v1/current?lat=' + lat + '&lon=' + lon +
         '&mbl_key=' + encodeURIComponent(key || '');
     }
+    /* MET Norway / Yr: kein Key, CORS ok, global. */
+    if (provider === 'metno') {
+      return 'https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=' + lat + '&lon=' + lon;
+    }
+    /* NWS (USA only): Punkt-Serie aus Grid-XY ermitteln, dann current. */
+    if (provider === 'nws') {
+      return 'https://api.weather.gov/points/' + (+lat).toFixed(4) + ',' + (+lon).toFixed(4);
+    }
+    /* Bright Sky (DWD, Deutschland only): JSON-API, kein Key. */
+    if (provider === 'brightsky') {
+      return 'https://api.brightsky.dev/weather?lat=' + lat + '&lon=' + lon;
+    }
+    /* wttr.in: Community-Notnagel, liefert JSON (format=j1). */
+    if (provider === 'wttr') {
+      return 'https://wttr.in/' + (+lat).toFixed(3) + ',' + (+lon).toFixed(3) + '?format=j1';
+    }
+    /* QWeather / HeFeng (China-Fokus): Key noetig, now-Daten. */
+    if (provider === 'qweather') {
+      return 'https://devapi.qweather.com/v7/weather/now?location=' +
+        (+lon).toFixed(2) + ',' + (+lat).toFixed(2) + '&key=' + encodeURIComponent(key || '');
+    }
+    /* Visual Crossing: Timeline-API, Key noetig. */
+    if (provider === 'visualcrossing') {
+      var d = new Date().toISOString().slice(0, 10);
+      return 'https://www.visualcrossing.com/wservice/rest/timedata/json' +
+        '?key=' + encodeURIComponent(key || '') +
+        '&date=' + d + '&location=' + lat + ',' + lon + '&units=metric&format=json';
+    }
     return 'https://api.open-meteo.com/v1/forecast?latitude=' + lat + '&longitude=' + lon +
       '&current=temperature_2m,relative_humidity_2m,surface_pressure,wind_speed_10m,wind_direction_10m&wind_speed_unit=ms';
   }
@@ -1887,6 +1921,59 @@
       if (!j || j.temperature == null) return null;
       w = { tempC: num(j.temperature), pressureHpa: num(j.pressure), humidityPct: num(j.humidity),
             windSpeedMs: num(j.wind_speed), windDirDeg: num(j.wind_direction) };
+    } else if (provider === 'metno') {
+      /* locationforecast 2.0: naechster Zeitblock mit all data. */
+      var ts = j && j.properties && j.properties.timeseries;
+      if (!ts || !ts.length) return null;
+      var d0 = ts[0].data, inst = d0 && d0.instant && d0.instant.details;
+      if (!inst) return null;
+      var air = d0.next_1_hours || d0.next_6_hours;
+      w = { tempC: num(inst.air_temperature), humidityPct: num(inst.relative_humidity),
+            pressureHpa: num(inst.air_pressure_at_sea_level),
+            windSpeedMs: num(inst.wind_speed), windDirDeg: num(inst.wind_from_direction) };
+      if (w.pressureHpa === null && d0.instant && d0.instant.details) w.pressureHpa = null;
+      void air;
+    } else if (provider === 'brightsky') {
+      /* Bright Sky (DWD): weather[]. */
+      var rows = j && j.weather;
+      if (!rows || !rows.length) return null;
+      var now = new Date(), best = rows[0];
+      for (var bi = 0; bi < rows.length; bi++) {
+        var bt = Date.parse(rows[bi].timestamp);
+        if (!isNaN(bt) && bt <= +now) best = rows[bi];
+      }
+      w = { tempC: num(best.temperature), humidityPct: num(best.relative_humidity),
+            pressureHpa: num(best.pressure_mbar), windSpeedMs: num(best.wind_speed),
+            windDirDeg: num(best.wind_direction) };
+    } else if (provider === 'wttr') {
+      var cur = j && j.current_condition && j.current_condition[0];
+      if (!cur) return null;
+      w = { tempC: num(cur.temp_C), humidityPct: num(cur.humidity),
+            pressureHpa: num(cur.pressure_mb != null ? cur.pressure_mb : cur.pressure),
+            windSpeedMs: cur.windspeedKmph != null ? num(cur.windspeedKmph) / 3.6 : null,
+            windDirDeg: num(cur.winddir16Point != null ? degFromCompass(cur.winddir16Point) : cur.winddegree) };
+      if (w.windSpeedMs === null) w.windSpeedMs = 0;
+    } else if (provider === 'qweather') {
+      var qn = j && j.now;
+      if (!qn) return null;
+      w = { tempC: num(qn.temp), humidityPct: num(qn.humidity), pressureHpa: num(qn.pressure),
+            windSpeedMs: num(qn.windSpeed) / 3.6, /* km/h -> m/s */
+            windDirDeg: degFromCompass(qn.wind360 != null ? qn.wind360 : qn.windDir) };
+      if (w.windSpeedMs === null || !isFinite(w.windSpeedMs)) w.windSpeedMs = 0;
+    } else if (provider === 'visualcrossing') {
+      var days = j && j.days, vals = j && j.values;
+      var row = null;
+      if (Array.isArray(vals) && vals.length) row = vals[0];
+      else if (Array.isArray(days) && days.length) row = days[0];
+      if (!row) return null;
+      w = { tempC: num(row.temp), humidityPct: num(row.humidity), pressureHpa: num(row.pressure),
+            windSpeedMs: num(row.windspeed != null ? row.windspeed : row.windSpeed) / 3.6,
+            windDirDeg: num(row.winddir != null ? row.winddir : row.windDirection) };
+      if (w.windSpeedMs === null || !isFinite(w.windSpeedMs)) w.windSpeedMs = 0;
+    } else if (provider === 'nws') {
+      /* points-Antwort enthaelt nur Grid-Metadaten; eigentliche Werte ueber
+         fetchNwsCurrent() geholt werden -> hier als Platzhalter ungenutzt. */
+      return null;
     } else {
       var c = j && j.current;
       if (!c) return null;
@@ -1900,22 +1987,72 @@
     return w;
   }
 
+  /* Himmelsrichtung ("NNW") -> Grad; Zahlen werden durchgereicht. */
+  var COMPASS_16 = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE',
+                    'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+  function degFromCompass(v) {
+    if (v == null) return null;
+    var n = +v;
+    if (isFinite(n)) return ((n % 360) + 360) % 360;
+    var s = String(v).trim().toUpperCase();
+    for (var i = 0; i < 16; i++) if (COMPASS_16[i] === s) return i * 22.5;
+    return null;
+  }
+
+  function fetchWeatherJson(url, ctrl) {
+    return fetch(url, { cache: 'no-store', signal: ctrl ? ctrl.signal : undefined,
+      headers: { 'Accept': 'application/json' } })
+      .then(function (r) { if (!r.ok) throw new Error('http'); return r.json(); });
+  }
+
+  /* NWS (nur USA): points -> grid-xy + iso8601-Offset, dann aktuelle Werte. */
+  function fetchNws(lat, lon, ctrl) {
+    return fetchWeatherJson(weatherUrlFor('nws', lat, lon, ''), ctrl)
+      .then(function (pj) {
+        var p = pj && pj.properties;
+        if (!p || !p.gridId || p.gridX == null || p.gridY == null) throw new Error('data');
+        return fetchWeatherJson('https://api.weather.gov/gridpoints/' + p.gridId + '/' +
+          p.gridX + ',' + p.gridY, ctrl).then(function (gj) {
+            var g = gj && gj.properties;
+            if (!g || !g.forecastStart || !Array.isArray(g.forecastHours60StartTime) ||
+                !Array.isArray(g.temperature) || !Array.isArray(g.relativeHumidity) ||
+                !Array.isArray(g.windSpeed) || !Array.isArray(g.windDirection)) throw new Error('data');
+            var start = Date.parse(g.forecastStart);
+            var off = Math.max(0, Math.floor((Date.now() - start) / 3600000));
+            var pick = function (arr) {
+              var v = arr[Math.min(off, arr.length - 1)];
+              return v == null ? null : parseFloat(String(v).replace(/[^\d.\-]/g, ''));
+            };
+            return { tempC: pick(g.temperature), pressureHpa: null,
+                     humidityPct: pick(g.relativeHumidity), windSpeedMs: (pick(g.windSpeed) || 0) / 3.6,
+                     windDirDeg: degFromCompass(pick(g.windDirection)) };
+          });
+      });
+  }
+
   function fetchWeatherFrom(provider, lat, lon) {
     var key = state.weatherKeys[provider] || '';
-    if (provider !== 'open-meteo' && providerNeedsKey(provider) && !key) {
+    if (providerNeedsKey(provider) && !key) {
       return Promise.reject(new Error('needs-key'));
     }
     var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 10000) : null;
-    return fetch(weatherUrlFor(provider, lat, lon, key), { cache: 'no-store', signal: ctrl ? ctrl.signal : undefined })
-      .then(function (r) { if (!r.ok) throw new Error('http'); return r.json(); })
+    var done = function (fn) {
+      return function (v) { if (timer) clearTimeout(timer); return fn ? fn(v) : v; };
+    };
+    var fail = function (e) { if (timer) clearTimeout(timer); throw e; };
+    if (provider === 'nws') {
+      /* Zweistufiger Abruf (points -> gridpoints), nur innerhalb der USA gueltig. */
+      if (lat > 49.5 || lat < 24 || lon > -66.5 || lon < -125) return Promise.reject(new Error('region'));
+      return fetchNws(lat, lon, ctrl).then(done(), fail);
+    }
+    return fetchWeatherJson(weatherUrlFor(provider, lat, lon, key), ctrl)
       .then(function (j) {
-        if (timer) clearTimeout(timer);
         var w = normalizeWeather(provider, j);
         if (!w) throw new Error('data');
         w.provider = provider;
         return w;
-      }, function (e) { if (timer) clearTimeout(timer); throw e; });
+      }, fail);
   }
 
   function applyWeather(w, lat, lon) {
@@ -1944,14 +2081,20 @@
     if (providerNeedsKey(provider) && !(state.weatherKeys[provider] || '')) provider = 'open-meteo';
     fetchWeatherFrom(provider, lat, lon)
       .then(function (w) { applyWeather(w, lat, lon); toast(t('weatherLoaded')); })
-      .catch(function () {
+      .catch(function (e) {
+        var msg = e && e.message === 'needs-key'
+          ? t('weatherNeedsKey').replace('%1', providerLabel(state.weatherProvider))
+          : null;
         if (provider !== 'open-meteo') {
           /* Fallback: gewaehlter Provider fehlgeschlagen -> automatisch Open-Meteo. */
           fetchWeatherFrom('open-meteo', lat, lon)
-            .then(function (w) { applyWeather(w, lat, lon); toast(t('weatherFallback').replace('%1', providerLabel(provider))); })
-            .catch(function () { toast(t('weatherError')); });
+            .then(function (w) {
+              applyWeather(w, lat, lon);
+              toast(msg || t('weatherFallback').replace('%1', providerLabel(provider)));
+            })
+            .catch(function () { toast(msg || t('weatherError')); });
         } else {
-          toast(t('weatherError'));
+          toast(msg || t('weatherError'));
         }
       });
   }
