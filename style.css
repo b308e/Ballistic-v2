@@ -1683,3 +1683,89 @@ input[type="date"].input { font-family: var(--font-num); }
 @media (prefers-reduced-motion: reduce) {
   .accordion-body, .accordion-chevron { transition: none; }
 }
+
+/* ============================================================================
+   19. FAST-START DASHBOARD + STANDORTE + WETTERDIENSTE (Redesign v0.135)
+   ----------------------------------------------------------------------------
+   Mobile-First: Dashboard ohne Scrollen bedienbar, Touch-Ziele >= 44px.
+   ========================================================================== */
+
+.bottomnav { grid-template-columns: repeat(6, 1fr) !important; }
+@media (max-width: 420px) {
+  .bottomnav .nav-btn span:last-child { font-size: 0.56rem; }
+}
+
+/* --- Schnell-Dashboard ---------------------------------------------------- */
+#sec-fast .fast-card { padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+.fast-ammo-row { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(0, 1.8fr); gap: 10px; }
+.fast-weather { display: flex; flex-direction: column; gap: 8px; border-top: 1px dashed var(--line-soft); padding-top: 8px; }
+.fast-weather-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.fast-weather-grid .field { gap: 3px; }
+.mini-lbl {
+  font-size: 0.6rem; font-weight: 700; letter-spacing: 0.08em;
+  text-transform: uppercase; color: var(--text-faint); white-space: nowrap;
+}
+.fast-geo-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.fast-geo-row select { flex: 1 1 180px; min-height: 44px; }
+.fast-range { display: flex; flex-direction: column; gap: 6px; border-top: 1px dashed var(--line-soft); padding-top: 8px; }
+.fast-range-row { display: flex; gap: 10px; align-items: stretch; }
+.fast-range-input {
+  flex: 0 0 132px; font-size: 1.7rem !important; font-family: var(--font-num);
+  min-height: 56px; text-align: center; font-weight: 700; color: var(--amber);
+}
+.fast-quicks { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.fast-quick { min-width: 48px; min-height: 44px; }
+.fast-foot { display: flex; justify-content: flex-end; margin-top: 2px; }
+
+/* Ergebnis-Panel: immer sichtbar direkt unter den Eingaben */
+.fast-results { border-color: color-mix(in srgb, var(--amber) 30%, var(--line)); }
+.fast-res-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 8px; flex-wrap: wrap; }
+.fast-res-head h3 { font-size: 0.86rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--text-dim); }
+.fast-ammo-tag { font-size: 0.8rem; font-weight: 700; color: var(--amber); font-family: var(--font-num); }
+.fast-note { margin: 0 0 8px; font-size: 0.76rem; }
+.big-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.big-cell {
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 10px 6px; border-radius: var(--radius-s);
+  background: var(--surface-2); border: 1px solid var(--line-soft); text-align: center;
+}
+.big-drop   { border-left: 3px solid var(--blue); }
+.big-elev   { border-left: 3px solid var(--amber); }
+.big-wind   { border-left: 3px solid var(--magenta); }
+.big-label {
+  font-size: 0.6rem; font-weight: 700; letter-spacing: 0.1em;
+  text-transform: uppercase; color: var(--text-faint); white-space: nowrap;
+}
+.big-value { font-family: var(--font-num); font-variant-numeric: tabular-nums; font-size: 1.55rem; font-weight: 800; line-height: 1.15; color: var(--text); }
+.big-value small { font-size: 0.62rem; font-weight: 600; color: var(--text-dim); letter-spacing: 0.04em; }
+.big-sub { font-family: var(--font-num); font-size: 0.68rem; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.wind-arrow { color: var(--magenta); font-size: 0.8rem; }
+
+@media (max-width: 420px) {
+  .big-value { font-size: 1.3rem; }
+  .fast-range-input { flex-basis: 110px; font-size: 1.45rem !important; min-height: 50px; }
+  .fast-weather-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (min-width: 900px) {
+  .fast-card { max-width: 860px; }
+  .big-value { font-size: 1.9rem; }
+}
+
+/* --- Standort-Manager ------------------------------------------------------ */
+.loc-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; align-items: start; }
+.loc-form .loc-name-cell { grid-column: 1 / -1; }
+.loc-list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.loc-item {
+  display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+  border: 1px solid var(--line-soft); border-radius: var(--radius-s); background: var(--surface-2);
+}
+.loc-item.fav { border-color: color-mix(in srgb, var(--amber) 45%, transparent); }
+.loc-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.loc-name { font-weight: 700; font-size: 0.9rem; }
+.loc-coords { font-family: var(--font-num); font-size: 0.7rem; color: var(--text-faint); }
+.loc-star { min-width: 44px; min-height: 44px; display: inline-grid; place-items: center; font-size: 1.1rem; background: transparent; border: none; cursor: pointer; color: var(--text-faint); }
+.loc-star.on { color: var(--amber); }
+
+/* --- Wetterdienst-Einstellungen ------------------------------------------- */
+.wkey-row { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 10px; align-items: end; }
+@media (max-width: 560px) { .wkey-row { grid-template-columns: 1fr; } }

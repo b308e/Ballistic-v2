@@ -21,6 +21,8 @@
     appTitle: ['Sniper Ballistik', 'Sniper Ballistics'],
     tagline: ['Offline-Flugbahnrechner', 'Offline trajectory calculator'],
     navCalc: ['Rechner', 'Calculator'],
+    navFast: ['Schnell', 'Fast'],
+    navLocations: ['Standorte', 'Locations'],
     navProfiles: ['Profile', 'Profiles'],
     navLog: ['Logbuch', 'Logbook'],
     navSettings: ['Einstellungen', 'Settings'],
@@ -202,7 +204,45 @@
     refZeroUnknown: ['Zero unbekannt', 'Zero unknown'],
     windFrom: ['Wind von', 'Wind from'],
     exportDone: ['Export erstellt.', 'Export created.'],
-    seedNote: ['Erstinitialisierung: Beispiel-Einträge angelegt.', 'First run: example entries created.']
+    seedNote: ['Erstinitialisierung: Beispiel-Einträge angelegt.', 'First run: example entries created.'],
+    /* --- Fast-Start-Dashboard --- */
+    dashAmmo: ['Patrone', 'Cartridge'],
+    dashWeather: ['Wetter', 'Weather'],
+    dashDistance: ['Schussentfernung', 'Shot distance'],
+    resDrop: ['Bullet Drop', 'Bullet drop'],
+    resElev: ['Höhe', 'Elevation'],
+    resWind: ['Seite', 'Windage'],
+    noCalc: ['Keine Berechnung (BC/V0 fehlt)', 'No computation (missing BC/V0)'],
+    refOnlyShort: ['Nur Referenzwerte, kein BC', 'Reference only, no BC'],
+    fastHint: ['Tipp: Für Windkorrektur Windgeschwindigkeit und -richtung in ', 'Tip: for wind correction set speed and direction in '] + '',
+    openDetails: ['Details öffnen', 'Open details'],
+    quickRange: ['Schnellwahl', 'Quick range'],
+    /* --- Wetterdienste --- */
+    weatherProvider: ['Wetterdienst', 'Weather provider'],
+    weatherApiKey: ['API-Key', 'API key'],
+    weatherApiKeyHint: ['Key wird nur lokal im Browser gespeichert.', 'The key is stored locally in your browser only.'],
+    weatherProviderSaved: ['Wetterdienst gespeichert.', 'Weather provider saved.'],
+    weatherFallback: ['%1 fehlgeschlagen – Fallback auf Open-Meteo.', '%1 failed — falling back to Open-Meteo.'],
+    weatherNeedsKey: ['%1 benötigt einen API-Key (Einstellungen).', '%1 requires an API key (settings).'],
+    /* --- Standort-Manager --- */
+    locationsTitle: ['Eigene Standorte', 'Custom locations'],
+    newLocation: ['Neuer Standort', 'New location'],
+    locName: ['Name (z. B. Revier Nord)', 'Name (e.g. North Range)'],
+    locLat: ['Breitengrad (°)', 'Latitude (°)'],
+    locLon: ['Längengrad (°)', 'Longitude (°)'],
+    locAlt: ['Höhe ü. NN (m)', 'Altitude ASL (m)'],
+    locFav: ['Als Favorit markieren', 'Mark as favorite'],
+    saveLocation: ['Standort speichern', 'Save location'],
+    locationSaved: ['Standort gespeichert.', 'Location saved.'],
+    locationDeleted: ['Standort gelöscht.', 'Location deleted.'],
+    noLocations: ['Noch keine eigenen Standorte. Lege einen an.', 'No custom locations yet. Create one.'],
+    chooseLocation: ['— Standort wählen —', '— Pick location —'],
+    favBadge: ['★ Favorit', '★ Favorite'],
+    myLocationsGroup: ['★ Meine Standorte', '★ My locations'],
+    citiesGroup: ['Städte', 'Cities'],
+    locInvalid: ['Name und gültige Koordinaten erforderlich.', 'Name and valid coordinates required.'],
+    exportLocations: ['Standorte exportieren', 'Export locations'],
+    importLocOk: ['Standorte importiert.', 'Locations imported.']
   };
 
   function t(key) {
@@ -377,7 +417,7 @@
    * ------------------------------------------------------------------------*/
   var state = {
     lang: 'de', units: 'metric', theme: 'dark', view: 'auto',
-    section: 'calc',
+    section: 'fast',
     weaponType: 'long',
     sel: { long: { caliber: null, name: null }, short: { caliber: null, name: null } },
     compareOn: false,
@@ -390,14 +430,92 @@
       locationName: null
     },
     shot: { zeroM: null, sightHeightCm: null, clickUnit: 'mil01', dragModel: 'G1', extended: false, show25: false },
+    /* Fast-Start-Dashboard: Zielentfernung (m) in Eigen-Persistenz (sniperUx.v1),
+       damit der Key sniperUx.v1 erhalten bleibt und keine bestehenden Keys
+       geloescht werden. */
+    fast: { rangeM: 300 },
     profiles: [], activeProfileId: null,
     overrides: {},
     logbook: [],
+    locations: [],           /* eigene Standorte (Key: sniperLocations) */
+    weatherProvider: 'open-meteo', /* aktiver Wetterdienst */
+    weatherKeys: {},         /* API-Keys je Dienst (localStorage) */
     lastWeather: null,
     sensor: null, sensorRunning: false,
     selfTest: null,
     dbOk: false, dbIssues: []
   };
+
+  /* --------------------------------------------------------------------------
+   * Wetter-Provder-Konfiguration (abstrahiert in fetchWeather)
+   * ------------------------------------------------------------------------*/
+  var WEATHER_PROVIDERS = [
+    { id: 'open-meteo', label: 'Open-Meteo', needsKey: false },
+    { id: 'openweathermap', label: 'OpenWeatherMap', needsKey: true },
+    { id: 'weatherapi', label: 'WeatherAPI', needsKey: true },
+    { id: 'meteoblue', label: 'Meteoblue', needsKey: true }
+  ];
+  function providerLabel(id) {
+    for (var i = 0; i < WEATHER_PROVIDERS.length; i++) if (WEATHER_PROVIDERS[i].id === id) return WEATHER_PROVIDERS[i].label;
+    return id;
+  }
+  function providerNeedsKey(id) {
+    for (var i = 0; i < WEATHER_PROVIDERS.length; i++) if (WEATHER_PROVIDERS[i].id === id) return WEATHER_PROVIDERS[i].needsKey;
+    return false;
+  }
+
+  /* Persistente Neben-Keys: sniperLocations (Standorte),
+     sniperWeatherProvider (Dienst + API-Keys). Bestehende Keys werden nie
+     geloescht; beide sind eigenstaendig neben dem APP_ID-Envelope gespeichert. */
+  var LOC_KEY = 'sniperLocations';
+  var WPROV_KEY = 'sniperWeatherProvider';
+
+  function loadLocations() {
+    try {
+      var raw = localStorage.getItem(LOC_KEY);
+      if (!raw) return [];
+      var d = JSON.parse(raw);
+      var arr = Array.isArray(d) ? d : (d && Array.isArray(d.data) ? d.data : []);
+      return arr.filter(function (l) { return l && l.id && typeof l.name === 'string' && isFinite(+l.lat) && isFinite(+l.lon); })
+        .map(function (l) { return { id: l.id, name: l.name, lat: +l.lat, lon: +l.lon, alt: l.alt != null ? +l.alt : null, fav: !!l.fav }; });
+    } catch (e) { return []; }
+  }
+  function saveLocations() {
+    try { localStorage.setItem(LOC_KEY, JSON.stringify(state.locations)); } catch (e) {}
+  }
+  function loadWeatherPrefs() {
+    try {
+      var raw = localStorage.getItem(WPROV_KEY);
+      if (!raw) return;
+      var p = JSON.parse(raw);
+      if (p && typeof p === 'object') {
+        if (typeof p.provider === 'string') state.weatherProvider = p.provider;
+        if (p.keys && typeof p.keys === 'object') state.weatherKeys = p.keys;
+      }
+    } catch (e) {}
+  }
+  function saveWeatherPrefs() {
+    try { localStorage.setItem(WPROV_KEY, JSON.stringify({ provider: state.weatherProvider, keys: state.weatherKeys })); } catch (e) {}
+  }
+
+  /* Fast-Range liegt im bestehenden UX-Key sniperUx.v1 (wird nie geloescht,
+     nur um den Unterkey fastRangeM ergaenzt). */
+  var UX_KEY = 'sniperUx.v1';
+  function loadFastRange() {
+    try {
+      var p = JSON.parse(localStorage.getItem(UX_KEY) || '{}');
+      var r = p && +p.fastRangeM;
+      if (isFinite(r) && r > 0) state.fast.rangeM = Math.max(5, Math.min(2000, Math.round(r)));
+    } catch (e) {}
+  }
+  function saveFastRange() {
+    try {
+      var cur = {};
+      try { cur = JSON.parse(localStorage.getItem(UX_KEY) || '{}'); } catch (e) {}
+      cur.fastRangeM = state.fast.rangeM;
+      localStorage.setItem(UX_KEY, JSON.stringify(cur));
+    } catch (e) {}
+  }
 
   var saveTimer = null;
   function persistSettings() {
@@ -430,6 +548,13 @@
     var l = loadEnvelope(APP_ID + '.logbook');
     state.logbook = l && Array.isArray(l.data) ? l.data : [];
     if (!l) seedLogbook();
+    state.locations = loadLocations();
+    loadWeatherPrefs();
+    loadFastRange();
+    if (state.section !== 'fast' && state.section !== 'calc' && state.section !== 'locations' &&
+        state.section !== 'profiles' && state.section !== 'log' && state.section !== 'settings') {
+      state.section = 'fast';
+    }
     if (state.view === 'auto') {
       state.view = window.matchMedia && window.matchMedia('(max-width: 760px)').matches ? 'compact' : 'full';
     }
@@ -602,6 +727,46 @@
       clickUnit: state.shot.clickUnit
     });
     return out;
+  }
+
+  /* --------------------------------------------------------------------------
+   * Fast-Start-Berechnung: nur ein einzelner Sample an der Zielentfernung.
+   * Bewusst leichtgewichtig (kleines Raster bis range), damit der erste
+   * Render instant bleibt und keine schweren 1000-m-Berechnungen laufen.
+   * Fehlt BC oder V0 (in der DB oft null), liefert dies null-Werte -> die UI
+   * zeigt Platzhalter "--" statt abzustuerzen. Engine/DB bleiben unveraendert.
+   * ------------------------------------------------------------------------*/
+  function fastCalcAt(sel, rangeM) {
+    if (!sel) return null;
+    var e = sel.entry;
+    if (e.generic === true || e.bcG1 == null || e.v0 == null) return null;
+    var meta = (metaOf(sel.type) || {})[sel.caliber] || {};
+    var profile = activeProfile();
+    var model = state.shot.dragModel;
+    var bc = e.bcG1;
+    if (model === 'G7') { if (e.bcG7 != null) bc = e.bcG7; else model = 'G1'; }
+    var r = Math.max(5, Math.min(2000, Math.round(num(rangeM) || 0)));
+    var res = B.computeTrajectory({
+      v0Ms: e.v0, bc: bc, dragModel: model, weightGr: e.g,
+      diameterIn: meta.diameterInch != null ? meta.diameterInch : null,
+      twistIn: profile && profile.twistIn != null ? profile.twistIn : null,
+      zeroM: state.shot.zeroM != null ? state.shot.zeroM : defaultZero(sel.type),
+      sightHeightM: (state.shot.sightHeightCm != null ? state.shot.sightHeightCm : defaultSight(sel.type)) / 100,
+      maxRangeM: r, stepM: r <= 300 ? 25 : 50,
+      tempC: num(state.env.tempC), pressureHpa: num(state.env.pressureHpa),
+      humidity: num(state.env.humidityPct) != null ? num(state.env.humidityPct) / 100 : null,
+      altitudeM: num(state.env.altitudeM),
+      windSpeedMs: num(state.env.windSpeedMs) || 0, windAngleDeg: num(state.env.windAngleDeg) || 0,
+      latitudeDeg: num(state.env.latitudeDeg), azimuthDeg: num(state.env.azimuthDeg) || 0,
+      enableCoriolis: state.env.enableCoriolis, enableSpinDrift: state.env.enableSpinDrift,
+      clickUnit: state.shot.clickUnit
+    });
+    if (!res || !res.samples || res.samples.length === 0) return null;
+    var best = null;
+    for (var i = 0; i < res.samples.length; i++) {
+      if (res.samples[i].dM <= r + 1) best = res.samples[i];
+    }
+    return best;
   }
 
   /* Referenzwerte als Map: Distanz -> {v, e}. Fehlende Werte bleiben null. */
@@ -799,24 +964,188 @@
     '</header>' +
     (state.dbOk ? '' : '<div class="db-error" role="alert">' + esc(t('dbError')) + '</div>') +
     '<main class="main">' +
+      '<section class="section" id="sec-fast"></section>' +
       '<section class="section" id="sec-calc"></section>' +
+      '<section class="section" id="sec-locations"></section>' +
       '<section class="section" id="sec-profiles"></section>' +
       '<section class="section" id="sec-log"></section>' +
       '<section class="section" id="sec-settings"></section>' +
     '</main>' +
     '<div class="disclaimer-bar"><span>' + esc(t('disclaimer')) + '</span></div>' +
     '<nav class="bottomnav">' +
-      navBtn('calc', '⌖', t('navCalc')) + navBtn('profiles', '🗂', t('navProfiles')) +
-      navBtn('log', '✎', t('navLog')) + navBtn('settings', '⚙', t('navSettings')) +
+      navBtn('fast', '⌖', t('navFast')) + navBtn('calc', '☰', t('navCalc')) +
+      navBtn('locations', '📍', t('navLocations')) +
+      navBtn('profiles', '🗂', t('navProfiles')) + navBtn('log', '✎', t('navLog')) +
+      navBtn('settings', '⚙', t('navSettings')) +
     '</nav>' +
     '<div id="modal-root"></div><div id="toast-root" aria-live="polite"></div>' +
     '<input type="file" id="import-file" accept="application/json,.json" hidden>';
+  renderFastSection();
   renderCalcSection();
+  renderLocations();
   renderProfiles();
   renderLogbook();
   renderSettings();
   showSection(state.section);
 }
+
+  /* Standort-Auswahl: eigene Favoriten zuerst, dann weitere eigene Standorte,
+     danach die Städteliste. Wert-Präfix unterscheidet die Quellen. */
+  function locationOptions() {
+    var locs = state.locations.slice().sort(function (a, b) { return (b.fav ? 1 : 0) - (a.fav ? 1 : 0); });
+    var opts = [{ value: '', label: t('chooseLocation') }];
+    if (locs.length) {
+      opts.push({ value: '-1', label: t('myLocationsGroup'), disabled: true });
+      locs.forEach(function (l, i) {
+        opts.push({ value: 'L' + i, label: (l.fav ? '★ ' : '') + l.name + ' · ' + fmt(l.lat, 3) + ', ' + fmt(l.lon, 3) });
+      });
+    }
+    opts.push({ value: '-2', label: t('citiesGroup'), disabled: true });
+    CITIES.forEach(function (c, i) { opts.push({ value: 'C' + i, label: c.n + ' (' + c.c + ')' }); });
+    return opts;
+  }
+
+  function applyLocationValue(v) {
+    if (!v) return;
+    if (v.charAt(0) === 'L') {
+      var l = state.locations[+v.slice(1)];
+      if (!l) return;
+      state.env.latitudeDeg = l.lat;
+      state.env.altitudeM = l.alt != null ? l.alt : state.env.altitudeM;
+      state.env.locationName = l.name;
+      state.gpsLon = l.lon;
+    } else if (v.charAt(0) === 'C') {
+      applyCity(+v.slice(1));
+      return;
+    } else return;
+    persistSettings(); refreshShotInputs(); renderResults(); renderFastSection();
+  }
+
+  /* --------------------------------------------------------------------------
+   * Fast-Start-Dashboard: Patrone + Wetter kompakt + Distanz groß, direkt
+   * darunter die drei großen Korrekturwerte. Kein Scrollen nötig.
+   * ------------------------------------------------------------------------*/
+  function renderFastSection() {
+    var sec = document.getElementById('sec-fast');
+    if (!sec) return;
+    if (!state.dbOk) {
+      sec.innerHTML = '<div class="card"><div class="notice notice-warn">' + esc(t('dbError')) + '</div>' +
+        '<p class="hint">' + esc(t('noDb')) + '</p></div>';
+      return;
+    }
+    var selA = resolveSelection(state.weaponType, state.sel[state.weaponType]);
+    var cals = calibersOf(state.weaponType);
+    var loadings = selA ? selA.list : [];
+    var rangeDisp = isImp() ? Math.round(B.convert.mToYd(state.fast.rangeM)) : state.fast.rangeM;
+    var quicks = isImp() ? [100, 200, 300, 500] : [100, 200, 300, 500, 800];
+
+    var html =
+      '<div class="fast-card card">' +
+        /* Patrone */
+        '<div class="fast-ammo-row">' +
+          '<label class="field fast-cal"><span class="field-label">' + esc(t('caliber')) + '</span>' +
+            selectHtml('ammo.caliber', cals.map(function (c) { return { value: c, label: c }; }), selA ? selA.caliber : '') + '</label>' +
+          '<label class="field fast-load"><span class="field-label">' + esc(t('loading')) + '</span>' +
+            selectHtml('ammo.loading', loadings.map(function (l, i) {
+              return { value: i, label: l.entry.n + (l.overridden ? ' · ' + t('overrideActive') : '') };
+            }), selA ? selA.index : 0) + '</label>' +
+        '</div>' +
+        /* Wetter kompakt in einer Zeile + Standort/Bezug */
+        '<div class="fast-weather">' +
+          '<span class="field-label">' + esc(t('dashWeather')) + '</span>' +
+          '<div class="fast-weather-grid">' +
+            '<label class="field"><span class="mini-lbl">°C</span><input class="input" type="number" inputmode="decimal" step="0.5" data-field="env.tempC" value="' + inputValue(state.env.tempC) + '"></label>' +
+            '<label class="field"><span class="mini-lbl">hPa</span><input class="input" type="number" inputmode="decimal" step="0.5" data-field="env.pressureHpa" value="' + inputValue(state.env.pressureHpa) + '"></label>' +
+            '<label class="field"><span class="mini-lbl">%</span><input class="input" type="number" inputmode="numeric" step="1" min="0" max="100" data-field="env.humidityPct" value="' + inputValue(state.env.humidityPct) + '"></label>' +
+            '<label class="field"><span class="mini-lbl">' + esc(t('windSpeed')) + '</span><input class="input" type="number" inputmode="decimal" step="0.5" min="0" data-field="env.windSpeed" value="' + inputValue(windDisplay()) + '"></label>' +
+            '<label class="field"><span class="mini-lbl">' + esc(t('windDir')) + '</span><input class="input" type="number" inputmode="numeric" step="5" min="0" max="360" data-field="env.windAngleDeg" value="' + (num(state.env.windAngleDeg) || 0) + '"></label>' +
+          '</div>' +
+          '<div class="fast-geo-row">' +
+            selectHtml('location-pick', locationOptions(), '', ' id="location-select"') +
+            '<button class="btn btn-small" data-action="gps">📍 GPS</button>' +
+            '<button class="btn btn-small" data-action="weather">☁ ' + esc(t('fetchWeather')) + '</button>' +
+          '</div>' +
+          '<div id="fast-weather-info"></div>' +
+        '</div>' +
+        /* Schussentfernung groß */
+        '<div class="fast-range">' +
+          '<label class="field-label" for="fast-range-input">' + esc(t('dashDistance')) + ' (' + distUnit() + ')</label>' +
+          '<div class="fast-range-row">' +
+            '<input id="fast-range-input" class="input fast-range-input" type="number" inputmode="numeric" step="' + (isImp() ? '10' : '5') + '" min="5" data-field="fast.range" value="' + rangeDisp + '">' +
+            '<div class="fast-quicks">' +
+              quicks.map(function (q) {
+                var dq = isImp() ? Math.round(B.convert.mToYd(q)) : q;
+                return '<button class="btn btn-small fast-quick" data-action="fast-quick" data-m="' + q + '">' + dq + '</button>';
+              }).join('') +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+      /* Ergebnis-Panel: immer sichtbar direkt unter den Eingaben */
+      '<div class="fast-results card" id="fast-results"></div>' +
+      '<div class="fast-foot"><button class="btn btn-ghost" data-action="nav" data-section="calc">' + esc(t('openDetails')) + ' ▸</button></div>';
+    sec.innerHTML = html;
+    renderFastResults();
+  }
+
+  function windArrow(deg) {
+    var d = num(deg);
+    if (d === null) return '';
+    return '<span class="wind-arrow" style="display:inline-block;transform:rotate(' + d + 'deg)">↑</span>';
+  }
+
+  function renderFastResults() {
+    var box = document.getElementById('fast-results');
+    if (!box) return;
+    var selA = resolveSelection(state.weaponType, state.sel[state.weaponType]);
+    var s = fastCalcAt(selA, state.fast.rangeM);
+    var e = selA ? selA.entry : null;
+    var clickLabel = state.shot.clickUnit === 'moa25' ? '¼ MOA' : '0.1 MIL';
+    var noBc = !e || e.generic === true || e.bcG1 == null || e.v0 == null;
+
+    var dropMain, dropSub, elevMain, elevSub, windMain, windSub;
+    if (s) {
+      dropMain = dispLen(s.dropCm, 1) + ' <small>' + lenUnit() + '</small>';
+      dropSub = fmt(isImp() ? B.convert.cmToIn(s.dropCm) * 10 : s.dropCm / 10, 1) + ' mil';
+      elevMain = s.clicks != null ? String(Math.abs(s.clicks)) + ' <small>' + esc(clickLabel) + '</small>' : '--';
+      elevSub = (s.clicks != null && s.clicks >= 0 ? '▲ ' : '▼ ') + fmt(Math.abs(state.shot.clickUnit === 'moa25' ? s.elevMoa : s.elevMil), 2) +
+        (state.shot.clickUnit === 'moa25' ? ' MOA' : ' MIL');
+      var wd = s.totalDriftCm != null ? s.totalDriftCm : s.windDriftCm;
+      var driftMil = wd != null ? wd / 10 : null;
+      var wclicks = driftMil != null ? Math.round(driftMil / (state.shot.clickUnit === 'moa25' ? 0.25 * 0.290888 : 0.1)) : null;
+      windMain = wclicks != null ? String(Math.abs(wclicks)) + ' <small>' + esc(clickLabel) + '</small>' : '--';
+      windSub = (wd != null ? (wd >= 0 ? '→ L/R ' : '← R/L ') : '') +
+        fmt(Math.abs(driftMil != null ? driftMil : NaN), 1) + ' mil · ' + esc(t('windFrom')) + ' ' + fmt(num(state.env.windAngleDeg) || 0, 0) + '° ' + windArrow(num(state.env.windAngleDeg) || 0);
+    } else {
+      dropMain = dropSub = elevMain = elevSub = windMain = windSub = '--';
+    }
+
+    box.innerHTML =
+      '<div class="fast-res-head"><h3>' + esc(t('results')) + ' · ' + esc(isImp() ? fmt(B.convert.mToYd(state.fast.rangeM), 0) : String(state.fast.rangeM)) + ' ' + distUnit() + '</h3>' +
+      (selA ? '<span class="fast-ammo-tag">' + esc(selA.caliber) + ' · ' + esc(e ? e.n : '') + '</span>' : '') + '</div>' +
+      (noBc ? '<div class="notice notice-info fast-note">' + esc(t('refOnlyNotice')) + '</div>' : '') +
+      '<div class="big-grid">' +
+        '<div class="big-cell big-drop"><span class="big-label">' + esc(t('resDrop')) + '</span><span class="big-value">' + dropMain + '</span><span class="big-sub">' + dropSub + '</span></div>' +
+        '<div class="big-cell big-elev"><span class="big-label">' + esc(t('resElev')) + ' · ' + esc(t('clicks')) + '</span><span class="big-value">' + elevMain + '</span><span class="big-sub">' + elevSub + '</span></div>' +
+        '<div class="big-cell big-wind"><span class="big-label">' + esc(t('resWind')) + ' · ' + esc(t('clicks')) + '</span><span class="big-value">' + windMain + '</span><span class="big-sub">' + windSub + '</span></div>' +
+      '</div>';
+
+    var info = document.getElementById('fast-weather-info');
+    if (info) {
+      var w = state.lastWeather;
+      info.innerHTML = w
+        ? '<p class="hint">☁ ' + esc(t('weatherAt')) + ' ' + esc(w.location || '') + ' · ' + esc(w.time || '') + ' (' + esc(providerLabel(w.provider || 'open-meteo')) + ')</p>'
+        : (state.env.locationName ? '<p class="hint">📍 ' + esc(state.env.locationName) + '</p>' : '');
+    }
+  }
+
+  /* Nach Wetter-/Windänderungen im Dashboard: Ergebnisse + Details synchron
+     halten, ohne das Dashboard komplett neu zu bauen (Fokus bleibt erhalten). */
+  function refreshShotInputs() {
+    renderFastResults();
+    var lbl = document.getElementById('wind-angle-val');
+    if (lbl) lbl.textContent = fmt(num(state.env.windAngleDeg) || 0, 0) + '°';
+  }
 
   function navBtn(sec, icon, label) {
     return '<button class="nav-btn' + (state.section === sec ? ' active' : '') + '" data-action="nav" data-section="' + sec + '">' +
@@ -825,7 +1154,7 @@
 
   function showSection(sec) {
     state.section = sec;
-    ['calc', 'profiles', 'log', 'settings'].forEach(function (s) {
+    ['fast', 'calc', 'locations', 'profiles', 'log', 'settings'].forEach(function (s) {
       var el = document.getElementById('sec-' + s);
       if (el) el.classList.toggle('visible', s === sec);
     });
