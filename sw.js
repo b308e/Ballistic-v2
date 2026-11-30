@@ -13,7 +13,7 @@
    ========================================================================== */
 'use strict';
 
-var CACHE_VERSION = 'sniper-v0.138';
+var CACHE_VERSION = 'sniper-v20';
 var CACHE_NAME = 'sniper-' + CACHE_VERSION;
 
 /* Alle App-Assets relativ zum SW-Scope (funktioniert auf GitHub Pages
@@ -26,6 +26,10 @@ var PRECACHE_ASSETS = [
   './ammo-db-long.js',
   './ammo-db-short.js',
   './app.js',
+  './ux-advanced.js',
+  './ux-windage.js',
+  './ux-reticle.js',
+  './ux-bluetooth.js',
   './manifest.json',
   './sw.js',
   './icon-192.png',
