@@ -247,6 +247,7 @@
     useFactoryBcHint: ['Aktiv: Hersteller-BC, falls vorhanden. Deaktiviert: aus dem V-Verlauf geschätzter BC.', 'On: manufacturer BC when available. Off: BC estimated from the velocity curve.'],
     bcEstimatedBadge: ['BC geschätzt', 'BC estimated'],
     bcDeviationWarn: ['Abweichung Fabrik ↔ Schätzung > 5 %', 'Deviation factory ↔ estimate > 5%'],
+    coriolisDelta: ['Δ Coriolis', 'Coriolis Δ'],
     weatherCacheHit: ['Wetter aus Cache (%1 Min.) übernommen.', 'Weather served from cache (%1 min ago).'],
     cmpAddCartridge: ['Weitere Patrone vergleichen', 'Compare another cartridge'],
     cmpRemove: ['Entfernen', 'Remove'],
@@ -519,13 +520,52 @@
       localStorage.setItem(AMMO_OVERRIDES_KEY, JSON.stringify({ v: 1, savedAt: new Date().toISOString(), data: state.factoryBc }));
     } catch (e) { /* Speicher voll / privat: Schaltzustand nur fluechtig */ }
   }
+  /* Default gemaess Ticket: "nutze geschaetzten BC" = false. Der Key ist ein
+     Schalter pro Kaliber (sniperAmmoOverrides[caliber]); nicht gesetzte
+     Kaliber fallen auf DEFAULT_FACTORY_BC zurueck. Ein einmal per Toggle
+     gespeicherter Wert wird immer respektiert (auch "true"). */
+  var DEFAULT_FACTORY_BC = false;
+  function ammoOverrideKey(type, caliber) { return type + '::' + caliber; }
   function factoryBcOn(type, caliber, name) {
-    var k = type + '::' + caliber + '::' + name;
-    return state.factoryBc[k] !== false; /* Default: Fabrikdaten nutzen */
+    /* Legacy-Schluessel ({type}::{caliber}::{name}) werden weiter gelesen und
+       beim naechsten Toggle auf die kaliberbezogene Form migriert. */
+    var kCal = ammoOverrideKey(type, caliber);
+    if (Object.prototype.hasOwnProperty.call(state.factoryBc, kCal)) return !!state.factoryBc[kCal];
+    var legacyKeys = Object.keys(state.factoryBc).filter(function (k) {
+      return k.indexOf(kCal + '::') === 0;
+    });
+    for (var i = 0; i < legacyKeys.length; i++) {
+      if (legacyKeys[i].split('::')[2] === name) return !!state.factoryBc[legacyKeys[i]];
+    }
+    if (legacyKeys.length) return !!state.factoryBc[legacyKeys[0]];
+    return DEFAULT_FACTORY_BC;
   }
   function setFactoryBc(type, caliber, name, on) {
-    state.factoryBc[type + '::' + caliber + '::' + name] = !!on;
+    state.factoryBc[ammoOverrideKey(type, caliber)] = !!on;
+    /* Alte Namens-Keys desselben Kalibers bereinigen (migrieren). */
+    Object.keys(state.factoryBc).forEach(function (k) {
+      if (k !== ammoOverrideKey(type, caliber) && k.indexOf(ammoOverrideKey(type, caliber) + '::') === 0) {
+        delete state.factoryBc[k];
+      }
+    });
     saveFactoryBc();
+  }
+  /* Abweichung Hersteller-BC <-> geschaetzter BC in Prozent (null, wenn
+     einer von beiden fehlt oder der Referenzwert 0 ist). */
+  function bcDeviationPct(e) {
+    if (!e || e.bcG1 == null || e.bcEstimated == null) return null;
+    var f = num(e.bcG1), est = num(e.bcEstimated);
+    if (f === null || est === null || f === 0) return null;
+    return (est - f) / f * 100;
+  }
+  /* Kleines Warn-Badge neben dem Munitionsnamen bei >5 % Abweichung.
+     selectHtml() escaped Labels nicht — hier bewusst rohes HTML erlaubt. */
+  function bcDeviationBadgeHtml(e) {
+    var pct = bcDeviationPct(e);
+    if (pct === null || Math.abs(pct) <= 5) return '';
+    var sign = pct >= 0 ? '+' : '−';
+    var tip = 'Geschätzt: ' + fmt(num(e.bcEstimated), 3) + ' / Fabrik: ' + fmt(num(e.bcG1), 3);
+    return ' <span class="badge-bc-dev" title="' + esc(tip) + '">⚠ BC ' + sign + Math.abs(pct).toFixed(0) + '%</span>';
   }
 
   /* --------------------------------------------------------------------------
@@ -894,6 +934,9 @@
     state.locations = loadLocations();
     loadWeatherPrefs();
     loadFastRange();
+    /* Task 5/Batch 4: persistierte "Fabrikdaten nutzen"-Schalter laden, damit
+       factoryBcOn() schon beim ersten Render den gespeicherten Wert sieht. */
+    loadFactoryBc();
     if (state.section !== 'fast' && state.section !== 'calc' && state.section !== 'locations' &&
         state.section !== 'profiles' && state.section !== 'log' && state.section !== 'settings') {
       state.section = 'fast';
@@ -1221,10 +1264,10 @@
         calcRows += '<tr><td class="num">' + dispDist(d) + '</td>' +
           '<td class="num">' + dispVel(s ? s.vMs : null) + diffBadge(s ? s.vMs : null, r.v) + '</td>' +
           '<td class="num">' + dispEn(s ? s.energyJ : null) + diffBadge(s ? s.energyJ : null, r.e) + '</td>' +
-          '<td class="' + cellCls + '"' + tipDrop + '>' + dispLen(s ? s.dropCm : null) + '</td>' +
+          '<td class="' + cellCls + '" data-cor-delta="' + (dDrop === null ? '' : (dDrop >= 0 ? '+' : '−') + fmt(Math.abs(dDrop), 1)) + '"' + tipDrop + '>' + dispLen(s ? s.dropCm : null) + '</td>' +
           '<td class="num">' + fmt(s ? s.tofS : null, 3) + '</td>' +
-          '<td class="' + cellCls + '"' + tipDrift + '>' + dispLen(s ? s.totalDriftCm : null) + '</td>' +
-          (corOn ? '<td class="num cor-delta">' +
+          '<td class="' + cellCls + '" data-cor-delta="' + (dDrift === null ? '' : (dDrift >= 0 ? '+' : '−') + fmt(Math.abs(dDrift), 1)) + '"' + tipDrift + '>' + dispLen(s ? s.totalDriftCm : null) + '</td>' +
+          (corOn ? '<td class="num delta-col cor-delta">' +
             (dDrop === null && dDrift === null ? '–'
               : '<span class="sub">Δ↓</span>' + (dDrop === null ? '–' : (dDrop >= 0 ? '+' : '') + dispLen(dDrop, 1)) +
                 '<span class="sub">Δ→</span>' + (dDrift === null ? '–' : (dDrift >= 0 ? '+' : '') + dispLen(dDrift, 1))) +
@@ -1248,6 +1291,7 @@
         '<th>' + esc(t('distance')) + ' (' + distUnit() + ')</th><th>' + esc(t('velocity')) + ' (' + velUnit() + ')</th>' +
         '<th>' + esc(t('energy')) + ' (' + enUnit() + ')</th><th>' + esc(t('drop')) + ' (' + lenUnit() + ')</th>' +
         '<th>' + esc(t('time')) + ' (s)</th><th>' + esc(t('drift')) + ' (' + lenUnit() + ')</th>' +
+        (corOn ? '<th class="delta-col cor-delta">' + esc(t('coriolisDelta')) + '</th>' : '') +
         '<th>' + esc(t('clicks')) + ' (' + clickLabel + ')</th></tr></thead><tbody>' +
         '<tr class="muzzle-row"><td class="num">0</td><td class="num">' + dispVel(muzzleCalcV) + '</td>' +
         '<td class="num">' + dispEn(muzzleCalcE) + '</td><td class="num">' + dispLen(-(state.shot.sightHeightCm != null ? state.shot.sightHeightCm : defaultSight(sel.type))) + '</td>' +
@@ -1822,14 +1866,24 @@
     var sel = resolveSelection(type, state.sel[type]);
     var cals = calibersOf(type);
     var loadings = sel ? sel.list : [];
+    var on = sel ? factoryBcOn(type, sel.caliber, sel.entry ? sel.entry.n : null) : DEFAULT_FACTORY_BC;
     box.innerHTML =
       '<label class="field"><span class="field-label">' + esc(t('caliber')) + '</span>' +
       selectHtml('ammo.caliber', cals.map(function (c) { return { value: c, label: c }; }), sel ? sel.caliber : '') + '</label>' +
       '<label class="field"><span class="field-label">' + esc(t('loading')) + '</span>' +
       selectHtml('ammo.loading', loadings.map(function (l, i) {
-        var label = l.entry.n + (l.entry.generic === true ? ' · ' + t('genericBadge') : '') + (l.overridden ? ' · ' + t('overrideActive') : '');
+        var label = l.entry.n + (l.entry.generic === true ? ' · ' + t('genericBadge') : '') + (l.overridden ? ' · ' + t('overrideActive') : '') +
+          bcDeviationBadgeHtml(l.entry);
         return { value: i, label: label };
-      }), sel ? sel.index : 0) + '</label>';
+      }), sel ? sel.index : 0) + '</label>' +
+      /* Task 3 (Batch 4): "Hersteller-BC nutzen"-Schalter unterhalb der
+         Dropdowns. State pro Kaliber in sniperAmmoOverrides persistiert;
+         Aenderung loest sofortige Neuberechnung aus (onChange ammo.factoryBc). */
+      '<div class="ammo-toggle-row">' +
+        '<span class="ammo-toggle-hint">' + esc(t('useFactoryBcHint')) + '</span>' +
+        '<span class="field-label">' + esc(t('useFactoryBc')) + '</span>' +
+        '<span class="switch"><input type="checkbox" data-field="ammo.factoryBc"' + (on ? ' checked' : '') + ' aria-label="' + esc(t('useFactoryBc')) + '"><span class="slider"></span></span>' +
+      '</div>';
   }
 
   function renderCompareSelects() {
@@ -2378,7 +2432,10 @@
     var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 5000) : null;
     return fetch(weatherUrlFor(provider, lat, lon, key), { cache: 'no-store', signal: ctrl ? ctrl.signal : undefined })
-      .then(function (r) { if (!r.ok) throw new Error('http'); return r.json(); })
+      .then(function (r) {
+        if (!r.ok) { var he = new Error('http'); he.status = r.status; throw he; }
+        return r.json();
+      })
       .then(function (j) {
         if (timer) clearTimeout(timer);
         var w = normalizeWeather(provider, j);
@@ -2473,7 +2530,13 @@
         } else {
           toast(t('weatherLoaded'));
         }
-      }, function () {
+      }, function (err) {
+        /* Batch 4 Task 5: kein toter Fehler — jede Stufe der Fallback-Kette
+           wird mit Provider, Ursache und HTTP-Status (falls vorhanden)
+           sichtbar protokolliert. */
+        var msg = err && err.message ? err.message : String(err);
+        console.warn('[Weather] ' + p + ' failed:', msg,
+          err && err.status ? err.status : (msg === 'http' || msg === 'data' ? 'response-invalid' : 'no-response'));
         attempt(startedTs === undefined ? Date.now() : startedTs);
       });
     }
@@ -2740,6 +2803,14 @@
         var sel = resolveSelection(state.weaponType, state.sel[state.weaponType]);
         if (sel && sel.list[+value]) state.sel[state.weaponType].name = sel.list[+value].entry.n;
         persistSettings(); renderResults(); break;
+      }
+      /* Batch 4 Task 3: "Hersteller-BC nutzen" pro Kaliber — speichern,
+         Dropdown-Badge und Ergebnisse sofort neu berechnen. */
+      case 'ammo.factoryBc': {
+        var fsel = resolveSelection(state.weaponType, state.sel[state.weaponType]);
+        if (fsel) setFactoryBc(state.weaponType, fsel.caliber, fsel.entry ? fsel.entry.n : null, !!value);
+        else setFactoryBc(state.weaponType, state.sel[state.weaponType].caliber || '', null, !!value);
+        persistSettings(); renderAmmoSelects(); renderResults(); renderFastResults(); break;
       }
       case 'compareOn':
         state.compareOn = !!value; persistSettings(); renderCompareSelects(); renderResults(); break;
