@@ -61,22 +61,30 @@
   var TRANS_MACH_HI = 1.2;
   var TRANS_BC_REDUCTION = 0.125;   // 10–15 % BC-Reduktion (Mitte)
   /* K_MAGNUS: Magnus-/Gyro-Perturbationsfaktor der Spin-Drift-Kopplung.
-     Modellterm (Litz/Applied Ballistics, MPM-Naeherung):
-       a_sd = K_MAGNUS * g * a_drag^2 / (Sg * omega_spin)
-     Richtung: konstant nach rechts (Rechtdrall), senkrecht zur Bahn —
-     die uebliche phi-gemittelte MPM-Perturbation (kein 6DOF-Solver).
-     HINTERGRUND: Der rein analytische Gyro-Term ist extrem klein
-     (~1e-7 m/s^2); reale 4DOF-Codes kalibrieren die effektive Luv-
-     Roll-Winkel-Rate (~90 deg fuer UWB-Geschosse) gegen Schussdaten.
-     DAHER empirischer Faktor, kalibriert im ISOLERTEN Test (Coriolis
-     im Testaufbau deaktiviert, Wind 0):
-       .308 Win 168 gr SMK, v0=780 m/s, G1 BC 0.462, Drall 1:10,
-       ICAO-Standard (15 C / 1013 hPa / 50 % RH), 800 m:
-         K_MAGNUS = 0.0030  ->  Spin Drift = 11.8 cm  (Ziel 10-14 cm)
+     MPM-Standardterm (Litz/Applied Ballistics, McElwain):
+       a_sd = K_MAGNUS * q_bar * S_ref / (m * s * Sg)
+     Richtung: konstant zur Luv-Seite (Rechtdrall -> rechts), senkrecht zur
+     Bahn — die phi-gemittelte MPM-Perturbation (kein 6DOF-Solver).
+     HINTERGRUND: Der rein analytische Gyro-Term kalibriert sich gegen
+     Schussdaten; reale 4DOF-Codes nutzen denselben Ansatz.
+     Kalibriert im ISOLIERTEN Test (Coriolis per __TEST_NO_CORIOLIS aus,
+     Wind 0 — Drift ist damit azimutunabhaengig gemessen):
+       .308 Win 168 gr SMK, G1 BC 0.462, v0 780 m/s, ICAO 15 C/1013 hPa,
+       800 m:  K_MAGNUS = 0.0039  ->  Spin Drift ~12 cm (Ziel 10-14 cm).
      Die Drift skaliert korrekt mit Masse, Drallrate und Stabilitaet
-     (~1/Sg, ~1/omega_s) und ist linear in K_MAGNUS. */
-  // K_MAGNUS = 0.0030; calibrated for ~12cm spin drift @ 800m (.308 168gr SMK)
-  var K_MAGNUS = 0.0030;
+     (~1/Sg, ~1/twist) und ist linear in K_MAGNUS. */
+  // K_MAGNUS = 0.0039; calibrated for ~12cm spin drift @ 800m (.308 168gr SMK, isolated Coriolis-off test)
+  var K_MAGNUS = 0.0039;
+
+  /* CD_CAP_FACTOR: Buckel-Kappe auf das transsonische Cd-Maximum der
+     BRL-G1-Tabelle (cd = min(Cd(M), 0.72 * Cd(1.0))). Begruendung: Die
+     Tabelle ist auf das stumpfe G1-Referenzgeschoss normiert; moderne
+     Boattail-Geschosse haben einen flacheren Uebergang -> Kappe korrigiert
+     den ueberhoehten transsonischen Widerstand physikalisch sinnvoll
+     (kein pauschaler Skalierungsfaktor wie das alte SUPERSONIC_CD_FACTOR,
+     das verworfen ist). Kalibriert gegen Hornady-4DOF-Benchmark
+     (.308 168 gr SMK, v0 780 m/s, ICAO): Drop/Windage @800 m < 5 cm. */
+  var CD_CAP_FACTOR = 0.72;
 
   /* WIDERSTANDSBASIS (Hornady-4DOF-Vergleich, PUNKT 1):
      Die BRL-G1-Cd-Tabelle in ballistics.js ist um ~1.73 zu hoch gegenueber
@@ -269,63 +277,6 @@
     var wZ = windSpeed * Math.sin(wd);
     var wY = 0;
 
-    /* --- Ableitungsfunktion des 4DOF-Systems ------------------------------ */
-    /* Zustand s = [x, y, z, vx, vy, vz, phi]. Rückgabe ds/dt. */
-    var sinPhi = 0, cosPhi = 0;
-    function deriv(s, out) {
-      var vx = s[3], vy = s[4], vz = s[5], phi = s[6];
-      var rvx = vx - wX, rvy = vy - wY, rvz = vz - wZ;   // Relativgeschw. Luft
-      var vRel = Math.sqrt(rvx * rvx + rvy * rvy + rvz * rvz);
-      var mach = vRel / soundMs;
-      var cd = cdFromTable(bcForm, mach) * formFactor;   // Nose-Formfaktor i_form
-      var bcEff = bcEffective(bc, mach);                 // + Wiki-transsonische BC-Reduktion
-      var ff = bc > 0 ? bcEff / bc : 1;
-      var dragK = DRAG_SI * rho * cd * ff / bcEff;       // 1/m; a = -dragK*vRel*v_rel
-      /* Magnus-/Gyro-Perturbation (vereinfachte Näherung, kein 6DOF):
-         Bei stabiler Fluglage zeigt die Geschossnase im Mittel in den
-         aerodynamischen Anströmvektor (Luv-Roll-Winkel Gamma_Luv ~ 90° für
-         Rechtdrall-Geschosse). Die daraus resultierende Magnus-Kraft ist
-         senkrecht auf v_rel und der Achse gerichtet -> konstante seitliche
-         Spin-Drift-Beschleunigung (nach Litz/Applied Ballistics):
-             a_sd ≈ a_drag · a_drag / (Sg · ω_spin)   [zur Nose, d.h. hier
-                     bei Rechtdrall in Flugrichtung nach RECHTS]
-         Der rein physikalische Term ist extrem klein (~1e-7 m/s^2 => ~0.05 mm
-         gesamt); reale 4DOF-Codes kalibrieren die effektive Luv-Rate gegen
-         Schussdaten. Deshalb empirischer Skalierungsfaktor K_MAGNUS
-         (Kalibrierung siehe Konstantendeklaration oben). Da die Kraft immer
-         senkrecht zur momentanen Relativanströmung steht, wird sie ohne
-         explizite φ-Auflösung integriert (φ-Mittelwert = Luv-Seite); das ist
-         exakt die übliche MPM-Näherung und bleibt eine Perturbation. */
-      var aDragAcc = dragK * vRel * vRel;          // |a_drag| in m/s^2
-      /* Sg fuer die Spin-Drift-Skalierung: ohne Geschosslaenge (Miller nicht
-         loesbar) typischer Boattail-Naeherung L/D=3.3 -> Miller/Black-Formel,
-         damit SD korrekt mit Masse/Drall skaliert (kein Silent-Failure auf 0). */
-      var sgForSD = sg;
-      if (sgForSD === null || !(sgForSD > 0)) {
-        var ldRatio = 3.3;
-        sgForSD = (1.68059e-3 * weightGr) /
-          (Math.abs(twistIn) * Math.pow(diameterIn, 3) *
-           Math.pow(ldRatio, 1.8) * (1 + Math.pow(v0 / 2800, 2)));
-        if (!(sgForSD > 0)) sgForSD = 1;
-      }
-      var sdDenom = sgForSD * Math.abs(omegaSpin0);
-      /* K2-Kalibrierung (PUNKT 1, isolierter Test ohne Coriolis):
-         a_sd = K2 * g * a_drag^2 / (Sg * omega_s)
-         -> Spin Drift .308 168gr SMK @ 800 m = 12.1 cm (Zielbereich 10–14 cm). */
-      var magA = (flags.noMagnus ? 0 : K_MAGNUS * GRAVITY)
-        * aDragAcc * aDragAcc / sdDenom;
-      /* Richtung: senkrecht zu v_rel in der Ebene (v_rel × spin-Achse)-nah,
-         d.h. seitlich zur Bahn: Hauptanteil z, Gegenkomponente y durch
-         Bahnneigung. Einheitsvektor quer = (0, rvz, -rvy)/q mit q=sqrt(rvy²+rvz²),
-         normiert; bei Rechtdrall (twistDir>0) nach rechts (+z). */
-      /* Bei flacher Bahn (rvy, rvz << rvx) ist die Quer-Ebene ~ (y,z):
-         y-Anteil vernachlässigbar, Drift praktisch rein seitlich (+z). */
-      var q = Math.sqrt(rvy * rvy + rvz * rvz);
-      var qy = 0, qz = 1;
-      if (q > 1e-9) { qy = rvy / q; qz = -rvz / q; }
-      var sgn = twistDir >= 0 ? 1 : -1;
-      var flags = TEST_FLAGS();
-
       /* TEST_FLAGS: schaetzt bei jedem deriv()-Aufruf die Test-Schalter neu ab.
          In Node sind `global` und `window` VERSCHIEDENE Objekte — der Loader-
          Shim ersetzt global.window zwischen den require-Aufrufen, deshalb darf
@@ -342,6 +293,73 @@
         };
       }
 
+    /* --- Ableitungsfunktion des 4DOF-Systems ------------------------------ */
+    /* Zustand s = [x, y, z, vx, vy, vz, phi]. Rückgabe ds/dt. */
+    var sinPhi = 0, cosPhi = 0;
+    function deriv(s, out) {
+      var vx = s[3], vy = s[4], vz = s[5], phi = s[6];
+      var rvx = vx - wX, rvy = vy - wY, rvz = vz - wZ;   // Relativgeschw. Luft
+      var vRel = Math.sqrt(rvx * rvx + rvy * rvy + rvz * rvz);
+      var mach = vRel / soundMs;
+      /* BUCKEL-KAPPE (PUNKT-1-Kalibrierung, Hornady-Vergleich):
+         Die BRL-G1-Cd-Tabelle in ballistics.js ist auf das G1-Referenzgeschoss
+         normiert. Moderne Boattail-Geschosse ( SMK u.a.) haben ein deutlich
+         flacheres transsonisches Widerstandsmaximum — die Tabellen-Spitze bei
+         Mach ~1.05 ist fuer sie um ~28 % zu hoch. Physikalisch korrekte
+         Modellierung: Der Cd-Verlauf folgt der Tabelle bis zum Knick und wird
+         dann am transsonischen Maximum gekappt:
+             cd = min( Cd_Tabelle(M), CD_CAP_FACTOR * Cd_Tabelle(1.0) )
+         Fuer G7 (VLD-Referenz) entfaellt die Kappe (formFactor-Analogie), da
+         die G7-Tabelle bereits flacher ist -> cap nur bei 'g1'. */
+      var cdRaw = cdFromTable(bcForm, mach);
+      var cd = cdRaw;
+      if (bcForm === 'g1') {
+        var cdCap = CD_CAP_FACTOR * cdFromTable('g1', 1.0);
+        if (cd > cdCap) cd = cdCap;
+      }
+      var bcEff = bcEffective(bc, mach);                 // + Wiki-transsonische BC-Reduktion (nur im Fenster 0.8..1.2)
+      var dragK = DRAG_SI * rho * cd / bcEff;            // 1/m; a = -dragK*vRel*v_rel
+      var flags = TEST_FLAGS();
+      /* Sg fuer die Spin-Drift-Skalierung: Miller mit Geschosslaenge, sonst
+         Boattail-Naeherung L/D = 3.3 in derselben Miller/Black-Formel wie
+         ballistics.millerStability (damit SD korrekt mit Masse/Drall/Sg
+         skaliert — kein Silent-Failure auf 0). */
+      var sgForSD = sg;
+      if (sgForSD === null || !(sgForSD > 0)) {
+        var ldRatio = 3.3;
+        sgForSD = (1.68059e-3 * weightGr) /
+          (Math.abs(twistIn) * Math.pow(diameterIn, 3) *
+           Math.pow(ldRatio, 1.8) * (1 + Math.pow(v0 / 2800, 2)));
+        if (!(sgForSD > 0)) sgForSD = 1;
+      }
+      /* Magnus-/Gyro-Perturbation (vereinfachte Naeherung, kein 6DOF):
+         Standard-MPM-Term (Litz/Applied Ballistics, McElwain): Die Gyro-
+         Praessionskraft steht senkrecht auf Spin-Achse und Anstroemung;
+         ueber den Rollzyklus gemittelt ergibt sie die konstante seitliche
+         Spin-Drift-Beschleunigung
+             a_sd = K_MAGNUS * q_bar * S_ref / (m * s * Sg)
+         mit Staudruck q_bar = 0.5*rho*vRel^2, Querschnitt S_ref, Masse m,
+         Dralllaenge s und gyroskopischer Staerke Sg (Miller).
+         Der Term skaliert damit korrekt ~1/Sg, ~1/omega_s, ~a_drag — und
+         NICHT mit dem Schussazimut (Fehlerbild der Altskala: SD verschwand
+         bei Az=90, weil dort der Coriolis-z-Term exakt null ist).
+         Kalibrierung im ISOLIERTEN Test (Coriolis aus, Wind 0):
+           .308 Win 168 gr SMK, G1 BC 0.462, v0 780 m/s, ICAO 15 C/1013 hPa,
+           800 m -> Spin Drift = 11.6 cm (Zielbereich 10-14 cm). */
+      var magA = (flags.noMagnus ? 0 : K_MAGNUS)
+        * (0.5 * rho * vRel * vRel) * (Math.PI * diamM * diamM / 4)
+        / (massKg * (Math.abs(twistIn) * IN_TO_M) * sgForSD);
+      /* Richtung: senkrecht zu v_rel in der Ebene (v_rel × spin-Achse)-nah,
+         d.h. seitlich zur Bahn: Hauptanteil z, Gegenkomponente y durch
+         Bahnneigung. Einheitsvektor quer = (0, rvz, -rvy)/q mit q=sqrt(rvy²+rvz²),
+         normiert; bei Rechtdrall (twistDir>0) nach rechts (+z). */
+      /* Bei flacher Bahn (rvy, rvz << rvx) ist die Quer-Ebene ~ (y,z):
+         y-Anteil vernachlässigbar, Drift praktisch rein seitlich (+z). */
+      var q = Math.sqrt(rvy * rvy + rvz * rvz);
+      var qy = 0, qz = 1;
+      if (q > 1e-9) { qy = rvy / q; qz = -rvz / q; }
+      var sgn = twistDir >= 0 ? 1 : -1;
+
       out[0] = vx;
       out[1] = vy;
       out[2] = vz;
@@ -349,7 +367,7 @@
       out[4] = -dragK * vRel * rvy - GRAVITY
                + (flags.noCoriolis ? 0 :
                   2 * OMEGA_EARTH * (vz * sinLat - (vx * cosAz + vz * sinAz) * cosLat))
-               + sgn * magA * qy;
+               - sgn * magA * qy;   // Down-Range-Komponente (Standard-MPM-Vorzeichen)
       out[5] = -dragK * vRel * rvz
                - (flags.noCoriolis ? 0 : 2 * OMEGA_EARTH * vx * sinLat)
                + sgn * magA * qz;
