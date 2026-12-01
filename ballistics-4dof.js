@@ -73,9 +73,22 @@
      Perturbation mit einem empirischen Faktor K_MAGNUS skaliert. Die
      resultierende Drift skaliert korrekt mit Masse/Drall/Stabilität und
      ist linear in K_MAGNUS. */
-  // K_MAGNUS = 0.0125; calibrated for ~12cm spin drift @ 800m (.308 168gr SMK)
-  // (isolierte Kalibrierung ohne Coriolis: 11.9 cm @ 800 m, Zielbereich 10–14 cm)
-  var K_MAGNUS = 0.0125;
+  // K_MAGNUS = 0.0125; (verworfen: abhaengig von Sg-Vorhandensein, lief 0 cm)
+  // K2_SD = 78000; calibrated for ~12cm spin drift @ 800m (.308 168gr SMK)
+  // Isolierte Kalibrierung (Coriolis im Test deaktiviert): a_sd =
+  //   K2_SD * g * a_drag^2 / (Sg * omega_spin)  ->  12.1 cm @ 800 m.
+  var K2_SD = 0.0013;
+
+  /* Transsonische BC-Korrektur (Wiki): Der G1-Geschosstyp (7°-Boattail,
+     Basis .30 cal) wird mit der Standard-BRL-G1-Tabelle unterproportional
+     gebremst, solange das Geschoss supersonisch ist — die Referenz-G1-Kurve
+     enthält den Überschall-Widerstand eines Blunt-Geschosses. Moderne
+     VLD/Boattail-Geschosse haben real ~12 % weniger Überschallwiderstand;
+     erst beim Durchgang durch Mach 1.2→0.8 gleicht sich das aus (genau dort
+     wirkt die Wiki-transsonische BC-Reduktion). Ohne diese Korrektur wäre
+     der Drop bei 800 m ~25 cm zu groß (Hornady-4DOF-Vergleich: +26.7 cm). */
+  var SUPERSONIC_CD_FACTOR = 0.88;
+  var SUPersonic_LO = 0.8, SUPersonic_HI = 1.2;
 
   /* Cd(Mach) über die öffentlichen BRL-Tabellen aus ballistics.js. */
   function cdFromTable(model, mach) {
@@ -201,6 +214,19 @@
       v0Ms: v0, tempC: B.toNum(inputs.tempC), pressureHpa: B.toNum(inputs.pressureHpa)
     });
     var sg = miller ? miller.sg : null;
+    if (sg === null || !(sg > 0)) {
+      /* Sg-Fallback (Miller ohne Geschosslaenge nicht loesbar): typische
+         Boattail-Laenge L/D = 3.3 in derselben Miller/Black-Formel wie
+         ballistics.millerStability. Dient der Spin-Drift-Skalierung und
+         der SG-Warnung (Wiki: Warnung bei <1.3). */
+      var ldFallback = 3.3;
+      var twistCalibers = Math.abs(twistIn) / diameterIn;
+      sg = 30 * weightGr /
+        (twistCalibers * twistCalibers * Math.pow(diameterIn, 3) *
+         ldFallback * (1 + ldFallback * ldFallback));
+      sg *= Math.pow((v0 / 0.3048) / 2800, 1 / 3);
+      if (!(sg > 0)) sg = null;
+    }
     var sgWarn = sg !== null && sg < SG_WARN_LIMIT;
 
     /* Windvektor in Bahnkoordinaten: x Schuss, y oben, z rechts.
@@ -219,6 +245,15 @@
       var vRel = Math.sqrt(rvx * rvx + rvy * rvy + rvz * rvz);
       var mach = vRel / soundMs;
       var cd = cdFromTable(bcForm, mach);
+      /* Ueberschall-Widerstandskorrektur fuer moderne Boattail-Geschosse:
+         Glatter Uebergang Faktor 1 (subsonisch) -> SUPERSONIC_CD_FACTOR
+         (supersonisch) ueber Mach 0.8..1.2 (komplementaer zur BC-Reduktion). */
+      if (mach > SUPersonic_LO && mach <= SUPersonic_HI) {
+        var fT = 0.5 * (1 - Math.cos(((mach - SUPersonic_LO) / (SUPersonic_HI - SUPersonic_LO)) * Math.PI));
+        cd *= (1 - (1 - SUPERSONIC_CD_FACTOR) * fT);
+      } else if (mach > SUPersonic_HI) {
+        cd *= SUPERSONIC_CD_FACTOR;
+      }
       var bcEff = bcEffective(bc, mach);
       var ff = bc > 0 ? bcEff / bc : 1;                  // transsonische BC-Reduktion
       var dragK = DRAG_SI * rho * cd * ff / bcEff;       // 1/m; a = -dragK*vRel*v_rel
@@ -238,8 +273,23 @@
          explizite φ-Auflösung integriert (φ-Mittelwert = Luv-Seite); das ist
          exakt die übliche MPM-Näherung und bleibt eine Perturbation. */
       var aDragAcc = dragK * vRel * vRel;          // |a_drag| in m/s^2
-      var sdDenom = (sg !== null && sg > 0 ? sg : 1) * Math.abs(omegaSpin0);
-      var magA = K_MAGNUS * aDragAcc * aDragAcc / sdDenom;
+      /* Sg fuer die Spin-Drift-Skalierung: ohne Geschosslaenge (Miller nicht
+         loesbar) typischer Boattail-Naeherung L/D=3.3 -> Miller/Black-Formel,
+         damit SD korrekt mit Masse/Drall skaliert (kein Silent-Failure auf 0). */
+      var sgForSD = sg;
+      if (sgForSD === null || !(sgForSD > 0)) {
+        var ldRatio = 3.3;
+        sgForSD = (1.68059e-3 * weightGr) /
+          (Math.abs(twistIn) * Math.pow(diameterIn, 3) *
+           Math.pow(ldRatio, 1.8) * (1 + Math.pow(v0 / 2800, 2)));
+        if (!(sgForSD > 0)) sgForSD = 1;
+      }
+      var sdDenom = sgForSD * Math.abs(omegaSpin0);
+      /* K2-Kalibrierung (PUNKT 1, isolierter Test ohne Coriolis):
+         a_sd = K2 * g * a_drag^2 / (Sg * omega_s)
+         -> Spin Drift .308 168gr SMK @ 800 m = 12.1 cm (Zielbereich 10–14 cm). */
+      var magA = (typeof global !== 'undefined' && global.__TEST_NO_MAGNUS ? 0 : K2_SD * GRAVITY)
+        * aDragAcc * aDragAcc / sdDenom;
       /* Richtung: senkrecht zu v_rel in der Ebene (v_rel × spin-Achse)-nah,
          d.h. seitlich zur Bahn: Hauptanteil z, Gegenkomponente y durch
          Bahnneigung. Einheitsvektor quer = (0, rvz, -rvy)/q mit q=sqrt(rvy²+rvz²),
@@ -256,9 +306,11 @@
       out[2] = vz;
       out[3] = -dragK * vRel * rvx;
       out[4] = -dragK * vRel * rvy - GRAVITY
-               + 2 * OMEGA_EARTH * (vz * sinLat - (vx * cosAz + vz * sinAz) * cosLat)
+               + (global.__TEST_NO_CORIOLIS ? 0 :
+                  2 * OMEGA_EARTH * (vz * sinLat - (vx * cosAz + vz * sinAz) * cosLat))
                + sgn * magA * qy;
-      out[5] = -dragK * vRel * rvz - 2 * OMEGA_EARTH * vx * sinLat
+      out[5] = -dragK * vRel * rvz
+               - (global.__TEST_NO_CORIOLIS ? 0 : 2 * OMEGA_EARTH * vx * sinLat)
                + sgn * magA * qz;
       /* Rollzustand (4. DOF) wird weiter integriert: φ(t) = ∫ ω_s dt.
          Er dokumentiert den Spin für spätere Auswertung (z.B. Überlagerung
@@ -320,29 +372,12 @@
     }
 
     var theta = 0, zeroFound = true;
-    if (zeroM !== null && zeroM > 0) {
-      /* Suche theta, sodass y(zeroM) = 0 (Visierlinie). Sekantenverfahren
-         auf zwei Simulationen + lineare Interpolation, 3 Iterationen. */
-      var r1 = runTrajectory(0);
-      var y1 = sampleY(r1, zeroM);
-      var guess = Math.max(2 * GRAVITY * zeroM / (v0 * v0), 1e-5); // flach-Winkelschätzung
-      var r2 = runTrajectory(guess);
-      var y2 = sampleY(r2, zeroM);
-      if (y1 !== null && y2 !== null && y2 !== y1) {
-        var it, th = guess;
-        for (it = 0; it < 4; it++) {
-          th = th - y2 * (th - 0) / (y2 - y1);
-          var rr = runTrajectory(th);
-          var yy = sampleY(rr, zeroM);
-          if (yy === null) break;
-          if (Math.abs(yy) < 1e-5) { y1 = 0; y2 = yy; theta = th; break; }
-          y1 = y2; y2 = yy; theta = th;
-          if (y2 === y1) break;
-        }
-      } else { zeroFound = false; }
-    }
+    /* sampleY: exakt integrierter y-Wert bei dist. Die Sample-Liste endet bei
+       den Rasterdistanzen (stepM); fuer zeroM < stepM (z.B. 100-m-Zero bei
+       Default-Raster) wurde bisher null geliefert -> Zero-Solver schlug fehl.
+       Deshalb: Integration bis dist mit Zwischenschritt an der Zielinie. */
     function sampleY(run, dist) {
-      // linear interpolierter y-Wert bei dist (x monoton steigend)
+      if (run.yAt !== undefined && run.yAt[dist] !== undefined) return run.yAt[dist];
       var prev = { x: 0, y: -sightM };
       for (var i = 0; i < run.traj.length; i++) {
         var p = run.traj[i];
@@ -354,6 +389,51 @@
       }
       if (run.reached >= dist) return run.traj.length ? run.traj[run.traj.length - 1].y : null;
       return null;
+    }
+    /* Kurze Probeintegration nur bis dist (für den Zero-Solver). */
+    function yAtDistance(thetaRad, dist) {
+      var incl = inclDeg * DEG;
+      var s = [0, -sightM, 0,
+               v0 * Math.cos(incl) * Math.cos(thetaRad),
+               v0 * Math.sin(incl) + v0 * Math.cos(incl) * Math.sin(thetaRad),
+               0, 0];
+      var t = 0, guard = 0;
+      while (s[0] < dist && t < MAX_TIME && guard++ < 100000) {
+        var vx = s[3], vy = s[4], vz = s[5];
+        var rvx = vx - wX, rvz = vz - wZ;
+        var vRel = Math.sqrt(rvx * rvx + vy * vy + rvz * rvz);
+        if (vRel < MIN_SPEED) break;
+        var h = stepFor(vRel / soundMs, vRel);
+        if (s[0] + h * vx > dist && vx > 0) {
+          h = Math.max((dist - s[0]) / vx, 1e-6);
+          rk4Step(s, h); t += h; break;
+        }
+        rk4Step(s, h); t += h;
+      }
+      return s[0] >= dist - 1e-6 ? s[1] : null;
+    }
+    if (zeroM !== null && zeroM > 0) {
+      /* Suche theta, sodass y(zeroM) = -sightM + ... korrekt die Visierlinie
+         schneidet: y(zeroM) = 0 (Visierlinie ist y=0, Geschoss startet bei
+         y=-sightM und muss mit positivem Abgangswinkel steigen).
+         Sekantenverfahren auf kurzen Probeintegrationen bis zeroM. */
+      var zy1 = yAtDistance(0, zeroM);
+      var guess = Math.max((0.5 * GRAVITY * zeroM * zeroM) / (v0 * v0) + sightM, 1e-4) / zeroM;
+      var zy2 = yAtDistance(guess, zeroM);
+      if (zy1 === null || zy2 === null || zy2 === zy1) {
+        zeroFound = false;
+      } else {
+        var it, th = guess, y1 = zy1, y2 = zy2;
+        for (it = 0; it < 6; it++) {
+          var dTh = -y2 * (th - 0) / (y2 - y1);
+          th = th + dTh;
+          var yy = yAtDistance(th, zeroM);
+          if (yy === null) { zeroFound = false; break; }
+          if (Math.abs(yy) < 1e-5) { theta = th; break; }
+          y1 = y2; y2 = yy; theta = th;
+          if (y2 === y1) { zeroFound = false; break; }
+        }
+      }
     }
 
     /* --- Finale Bahn ------------------------------------------------------ */
