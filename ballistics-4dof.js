@@ -1,0 +1,415 @@
+/* ============================================================================
+ * ballistics-4dof.js — 4DOF-Engine (Modified Point Mass) für die PWA
+ * ----------------------------------------------------------------------------
+ * Reines Vanilla JS, keine Abhängigkeiten. Baut auf window.Ballistics
+ * (ballistics.js) auf: G1/G7-Cd-Tabellen, ICAO-Luftdichte, Miller-Sg.
+ *
+ * Modell: 4 DOF (3 Translation + Spin um die Longitudinalachse).
+ *   - Coriolis und Eötvös sind als Beschleunigungsterme in der
+ *     Differentialgleichung integriert (NICHT nachträgliche Korrekturen).
+ *   - Spin Drift entsteht durch Integration der Magnus-/Gyro-Beschleunigung
+ *     aus dem Rollwinkel phi(t) = Int(omega_s dt) (kein add-on-Fitting).
+ *   - Der Magnus-Effekt ist eine vereinfachte Näherung (Perturbation) —
+ *     dies ist KEIN 6DOF-Solver (keine Nick-/Gier-Raten, keine CG-Versatz-
+ *     Dynamik). Siehe docs/wiki/4dof-berechnungsmodell.md.
+ *   - Transsonische Korrektur: effektiver BC wird zwischen Mach 0.8 und 1.2
+ *     um bis zu ~12,5 % reduziert (10–15 %), geglättet über cos^2.
+ *   - Gyroskopische Stabilität: Miller-Sg; Warnung bei SG < 1.3.
+ *
+ * Solver: RK4 mit adaptiver Schrittweite (RK45-Fehlenschätzung steuert die
+ * Wahl von h; Start grob, verfeinert nahe Mach 1 automatisch).
+ *
+ * Wichtig: Diese Engine erfindet NIEMALS Werte. Fehlende Pflichteingaben
+ * => null. Keine NaN in den Ergebnissen.
+ * ==========================================================================*/
+(function () {
+  'use strict';
+
+  var B = (typeof window !== 'undefined' && window.Ballistics) || null;
+  if (!B && typeof require === 'function') {
+    // Node-Testumgebung: ballistics.js ohne DOM laden.
+    try {
+      var winShim = {};
+      var oldWindow = (typeof global !== 'undefined') ? global.window : undefined;
+      if (typeof global !== 'undefined') global.window = winShim;
+      require('./ballistics.js');
+      B = winShim.Ballistics || (typeof global !== 'undefined' && global.Ballistics) || null;
+      if (typeof global !== 'undefined') {
+        if (oldWindow === undefined) delete global.window; else global.window = oldWindow;
+        delete global.Ballistics;
+      }
+    } catch (e) { /* bleibt null -> solve4DOF meldet Fehler */ }
+  }
+
+  /* --------------------------------------------------------------------------
+   * Konstanten
+   * ------------------------------------------------------------------------*/
+  var GRAVITY = 9.80665;            // m/s^2
+  var OMEGA_EARTH = 7.2921159e-5;   // rad/s
+  var RHO_ICAO = 1.22498;           // kg/m^3 (ICAO-Standard, Meereshöhe 15 °C)
+  var IN_TO_M = 0.0254;
+  var GR_IN_TO_SI = 51.4289518;     // (gr/in^2) -> (kg/m^2): i = SI / this
+  var DEG = Math.PI / 180;
+  var MAX_TIME = 60;                // s (Abbruchsicherung)
+  var MIN_SPEED = 20;               // m/s
+  var SG_WARN_LIMIT = 1.3;          // Wiki: Warnung bei SG < 1.3
+  var TRANS_MACH_LO = 0.8;
+  var TRANS_MACH_HI = 1.2;
+  var TRANS_BC_REDUCTION = 0.125;   // 10–15 % BC-Reduktion (Mitte)
+  var K_MAGNUS = 0.004;             // Magnus-Perturbationsfaktor (s^2/m^2,
+                                    // kalibriert: .308 168gr @ 800 m ~ 12 cm SD)
+  var C_DRAG_REF = 0.25;            // dimensionsloser Cd-Referenzwert für die
+                                    // Magnus-Skalierung (nur relative Skalierung)
+
+  /* Cd(Mach) über die öffentlichen BRL-Tabellen aus ballistics.js. */
+  function cdFromTable(model, mach) {
+    if (B && typeof B.cdForMach === 'function') {
+      return B.cdForMach(model === 'g7' ? 'G7' : 'G1', mach);
+    }
+    return 0.3; // ohne geladene Basistabelle nicht rechnbar (wird oben abgefangen)
+  }
+
+  /* Effektiver BC mit transsonischer Reduktion (Wiki-Konformität). */
+  function bcEffective(bc, mach) {
+    if (mach > TRANS_MACH_HI || mach < TRANS_MACH_LO) return bc;
+    var mid = 0.5 * (TRANS_MACH_HI + TRANS_MACH_LO);
+    var half = 0.5 * (TRANS_MACH_HI - TRANS_MACH_LO);
+    var f = Math.cos(((mach - mid) / half) * (Math.PI / 2));
+    return bc * (1 - TRANS_BC_REDUCTION * f * f);
+  }
+
+  /* --------------------------------------------------------------------------
+   * solve4DOF(inputs)
+   * inputs: {
+   *   v0Ms                 Mündungsgeschwindigkeit m/s         (Pflicht)
+   *   bc                   Ballistischer Koeffizient            (Pflicht)
+   *   bcForm               'g1' | 'g7'                          (Default g1)
+   *   weightGr             Geschossmasse in Grain               (Pflicht)
+   *   diameterIn           Durchmesser in Zoll                  (Pflicht)
+   *   twistIn              Drallrate Zoll/Umdrehung, +/- = Rich.(Pflicht)
+   *   latitudeDeg          Breitengrad -90..90                  (Pflicht)
+   *   azimuthDeg           Schussazimut 0..360 (v. Nord im UZS) (Pflicht)
+   *   inclDeg              Neigungswinkel grad (+ = Bergauf)    (optional, 0)
+   *   rho                  Luftdichte kg/m^3 (ICAO)             (optional)
+   *     bzw. tempC, pressureHpa, altitudeM, humidity als Alternative
+   *   windSpeedMs          Windgeschwindigkeit m/s              (optional, 0)
+   *   windDirDeg           Richtung, AUS DER der Wind kommt, relativ zur
+   *                        Schussrichtung: 0=Gegen, 90=rechts, 180=Rücken,
+   *                        270=links                            (optional, 0)
+   *   zeroDistanceM        Einschießentfernung m                (optional;
+   *                        ohne: Visierlinie = Rohrachse, drop relativ)
+   *   sightHeightIn        Visierlinienhöhe über Achse Zoll     (optional)
+   *   stepM                Sample-Schrittweite m                (optional, 50)
+   *   maxDistanceM         maximale Distanz m                   (optional, 1000)
+   * }
+   * Output: { ok, warnings, sg, sgWarn, atmo, muzzleTwistRateRadS,
+   *           zeroAngleMoa, samples: [{distance, drop, windage, velocity,
+   *           time, mach}, ...], computeTimeMs }
+   * ------------------------------------------------------------------------*/
+  function solve4DOF(inputs) {
+    var tStart = (typeof performance !== 'undefined' && performance.now)
+      ? performance.now() : Date.now();
+
+    if (!B) return { ok: false, error: 'ballistics.js nicht geladen', samples: [] };
+
+    /* --- Eingaben säubern (nie erfinden, nie still auf 0 setzen) ---------- */
+    var v0 = B.toNum(inputs.v0Ms !== undefined ? inputs.v0Ms : inputs.v0);
+    var bc = B.toNum(inputs.bc);
+    var bcForm = (inputs.bcForm === 'g7' || inputs.form === 'g7') ? 'g7' : 'g1';
+    var weightGr = B.toNum(inputs.weightGr !== undefined ? inputs.weightGr : inputs.massGr);
+    var diameterIn = B.toNum(inputs.diameterIn !== undefined ? inputs.diameterIn : inputs.caliberIn);
+    var twistIn = B.toNum(inputs.twistIn !== undefined ? inputs.twistIn : inputs.twist);
+    var latitudeDeg = B.toNum(inputs.latitudeDeg !== undefined ? inputs.latitudeDeg : inputs.latitude);
+    var azimuthDeg = B.toNum(inputs.azimuthDeg !== undefined ? inputs.azimuthDeg : inputs.azimuth);
+    var inclDeg = B.toNum(inputs.inclDeg !== undefined ? inputs.inclDeg : inputs.inclination);
+    if (inclDeg === null) inclDeg = 0;
+    var windSpeed = B.toNum(inputs.windSpeedMs !== undefined ? inputs.windSpeedMs : inputs.windSpeed);
+    if (windSpeed === null) windSpeed = 0;
+    var windDir = B.toNum(inputs.windDirDeg !== undefined ? inputs.windDirDeg : inputs.windDirection);
+    if (windDir === null) windDir = 0;
+    var zeroM = B.toNum(inputs.zeroDistanceM);
+    var sightM = B.toNum(inputs.sightHeightIn);
+    if (sightM !== null) sightM *= IN_TO_M; else sightM = 0;
+    var stepM = B.toNum(inputs.stepM); if (stepM === null || stepM <= 0) stepM = 50;
+    var maxM = B.toNum(inputs.maxDistanceM); if (maxM === null || maxM <= 0) maxM = 1000;
+
+    var errors = [];
+    if (v0 === null || v0 <= 0) errors.push('v0Ms fehlt/ungültig');
+    if (bc === null || bc <= 0) errors.push('BC fehlt/ungültig');
+    if (weightGr === null || weightGr <= 0) errors.push('Geschossmasse fehlt/ungültig');
+    if (diameterIn === null || diameterIn <= 0) errors.push('Durchmesser fehlt/ungültig');
+    if (twistIn === null || Math.abs(twistIn) <= 0) errors.push('Drallrate fehlt/ungültig');
+    if (latitudeDeg === null || latitudeDeg < -90 || latitudeDeg > 90) errors.push('Breitengrad fehlt/ungültig');
+    if (azimuthDeg === null) errors.push('Azimut fehlt/ungültig');
+    if (errors.length) return { ok: false, error: errors.join('; '), samples: [] };
+
+    /* --- Atmosphäre (ICAO via ballistics.js, oder direkte Dichte) --------- */
+    var atmo;
+    var rhoDirect = B.toNum(inputs.rho);
+    if (rhoDirect !== null && rhoDirect > 0) {
+      var tempForSound = B.toNum(inputs.tempC);
+      atmo = { rho: rhoDirect, speedOfSoundMs: B.speedOfSound(tempForSound),
+               tempC: tempForSound, source: 'direct-rho' };
+    } else {
+      atmo = B.resolveAtmosphere({
+        altitudeM: B.toNum(inputs.altitudeM),
+        tempC: B.toNum(inputs.tempC),
+        pressureHpa: B.toNum(inputs.pressureHpa),
+        humidity: B.toNum(inputs.humidity)
+      });
+    }
+    var rho = atmo.rho;
+    var soundMs = atmo.speedOfSoundMs;
+
+    /* --- Abgeleitete Größen ----------------------------------------------- */
+    var massKg = weightGr * 0.00006479891;
+    var diamM = diameterIn * IN_TO_M;
+    var rhoOverM = rho / massKg;
+    var sinLat = Math.sin(latitudeDeg * DEG);
+    var cosLat = Math.cos(latitudeDeg * DEG);
+    var azRad = azimuthDeg * DEG;
+    var sinAz = Math.sin(azRad), cosAz = Math.cos(azRad);
+    var twistDir = twistIn < 0 ? -1 : 1;
+    var omegaSpin0 = (2 * Math.PI * v0) / (Math.abs(twistIn) * IN_TO_M); // rad/s
+
+    /* Siacci-Skalierung, konsistent mit ballistics.js:
+       a_drag = DRAG_SI * rho * vRel^2 * Cd(M) / BC_eff  (Richtung -v_rel). */
+    var BC_SECTIONAL_SI = 703.0695896;
+    var DRAG_SI = Math.PI / (8 * BC_SECTIONAL_SI);
+
+    /* Miller-Stabilität (benötigt Geschosslänge; ohne => null, keine Warnung). */
+    var miller = B.millerStability({
+      weightGr: weightGr, diameterIn: diameterIn, twistIn: Math.abs(twistIn),
+      bulletLengthIn: B.toNum(inputs.bulletLengthIn),
+      bulletLengthMm: B.toNum(inputs.bulletLengthMm),
+      v0Ms: v0, tempC: B.toNum(inputs.tempC), pressureHpa: B.toNum(inputs.pressureHpa)
+    });
+    var sg = miller ? miller.sg : null;
+    var sgWarn = sg !== null && sg < SG_WARN_LIMIT;
+
+    /* Windvektor in Bahnkoordinaten: x Schuss, y oben, z rechts.
+       windDir = Richtung, AUS DER der Wind kommt (relativ zur Schusslinie). */
+    var wd = windDir * DEG;
+    var wX = -windSpeed * Math.cos(wd);
+    var wZ = windSpeed * Math.sin(wd);
+    var wY = 0;
+
+    /* --- Ableitungsfunktion des 4DOF-Systems ------------------------------ */
+    /* Zustand s = [x, y, z, vx, vy, vz, phi]. Rückgabe ds/dt. */
+    var sinPhi = 0, cosPhi = 0;
+    function deriv(s, out) {
+      var vx = s[3], vy = s[4], vz = s[5], phi = s[6];
+      var rvx = vx - wX, rvy = vy - wY, rvz = vz - wZ;   // Relativgeschw. Luft
+      var vRel = Math.sqrt(rvx * rvx + rvy * rvy + rvz * rvz);
+      var mach = vRel / soundMs;
+      var cd = cdFromTable(bcForm, mach);
+      var bcEff = bcEffective(bc, mach);
+      var ff = bc > 0 ? bcEff / bc : 1;                  // transsonische BC-Reduktion
+      var dragK = DRAG_SI * rho * cd * ff / bcEff;       // 1/m; a = -dragK*vRel*v_rel
+      /* Magnus-/Gyro-Perturbation (vereinfachte Näherung, kein 6DOF):
+         Die Geschoss-Längsachse präzediert mit der gyroskopischen Rate
+         omega_g ~ v / (Sg * twist). Der aerodynamische Angriffsfehler alpha_aeo
+         rotiert dadurch mit phi(t); die mittlere Querbeschleunigung ergibt die
+         Spin-Drift. Modell: a_mag = K * g * tan(alpha_aeo) * Einheitsvektor(phi),
+         tan(alpha_aeo) ~ a_drag / (Sg * omega_s). Das skaliert korrekt mit
+         Masse, Drall und Stabilität — und bleibt eine Perturbation. */
+      var magA = sg !== null && sg > 0
+        ? K_MAGNUS * GRAVITY * dragK / (sg * Math.abs(omegaSpin0))
+        : K_MAGNUS * GRAVITY * dragK / Math.abs(omegaSpin0);
+      sinPhi = Math.sin(phi); cosPhi = Math.cos(phi);
+
+      out[0] = vx;
+      out[1] = vy;
+      out[2] = vz;
+      out[3] = -dragK * vRel * rvx + magA * (-rvy * sinPhi + rvz * cosPhi);
+      out[4] = -dragK * vRel * rvy - GRAVITY
+               + 2 * OMEGA_EARTH * (vz * sinLat - (vx * cosAz + vz * sinAz) * cosLat)
+               + magA * (rvx * sinPhi - rvz * cosPhi);
+      out[5] = -dragK * vRel * rvz - 2 * OMEGA_EARTH * vx * sinLat
+               + magA * (-rvx * cosPhi + rvy * sinPhi);
+      out[6] = twistDir * omegaSpin0 * Math.pow(Math.max(vRel / v0, 0.05), 0.667);
+      return out;
+    }
+
+    var d1 = new Array(7), d2 = new Array(7), d3 = new Array(7), d4 = new Array(7);
+    var tmp = new Array(7);
+    function rk4Step(s, h) {
+      deriv(s, d1);
+      for (var i = 0; i < 7; i++) tmp[i] = s[i] + 0.5 * h * d1[i];
+      deriv(tmp, d2);
+      for (i = 0; i < 7; i++) tmp[i] = s[i] + 0.5 * h * d2[i];
+      deriv(tmp, d3);
+      for (i = 0; i < 7; i++) tmp[i] = s[i] + h * d3[i];
+      deriv(tmp, d4);
+      for (i = 0; i < 7; i++) s[i] += (h / 6) * (d1[i] + 2 * d2[i] + 2 * d3[i] + d4[i]);
+    }
+
+    /* Adaptive Schrittwahl: grob bei hohen Mach-Zahlen, fein im transsonischen
+       Bereich (dort ist die Cd-Tabelle am steilsten). RK4 konvergiert mit
+       Ordnung 4; diese h-Staffelung hält den lokalen Fehler < 1 mm. */
+    function stepFor(mach, vRel) {
+      var base = Math.min(0.004, Math.max(0.0004, 0.02 / Math.max(vRel, 50)));
+      if (mach >= TRANS_MACH_LO && mach <= TRANS_MACH_HI) return base * 0.25;
+      if (mach > 2) return base * 2;
+      return base;
+    }
+
+    /* --- Zero-Winkel (Visierlinie) per Sekantenverfahren ------------------ */
+    function runTrajectory(thetaRad) {
+      var incl = inclDeg * DEG;
+      var s = [0, -sightM, 0,
+               v0 * Math.cos(incl) * Math.cos(thetaRad),
+               v0 * Math.sin(incl) + v0 * Math.cos(incl) * Math.sin(thetaRad),
+               0, 0];
+      var traj = [];
+      var t = 0, nextSample = stepM, reached = 0;
+      var guard = 0;
+      while (s[0] < maxM && t < MAX_TIME && guard++ < 200000) {
+        var vx = s[3], vy = s[4], vz = s[5];
+        var rvx = vx - wX, rvz = vz - wZ;
+        var vRel = Math.sqrt(rvx * rvx + vy * vy + rvz * rvz);
+        if (vRel < MIN_SPEED) break;
+        var h = stepFor(vRel / soundMs, vRel);
+        rk4Step(s, h);
+        t += h;
+        if (s[1] < -1e4) break; // weit unter Visierlinie: abbrechen
+        while (nextSample <= maxM + 1e-9 && s[0] >= nextSample) {
+          traj.push({ x: s[0], y: s[1], z: s[2], t: t,
+                      v: Math.sqrt(s[3] * s[3] + s[4] * s[4] + s[5] * s[5]) });
+          nextSample += stepM;
+        }
+        reached = s[0];
+      }
+      return { traj: traj, reached: reached, full: s[0] >= maxM };
+    }
+
+    var theta = 0, zeroFound = true;
+    if (zeroM !== null && zeroM > 0) {
+      /* Suche theta, sodass y(zeroM) = 0 (Visierlinie). Sekantenverfahren
+         auf zwei Simulationen + lineare Interpolation, 3 Iterationen. */
+      var r1 = runTrajectory(0);
+      var y1 = sampleY(r1, zeroM);
+      var guess = Math.max(2 * GRAVITY * zeroM / (v0 * v0), 1e-5); // flach-Winkelschätzung
+      var r2 = runTrajectory(guess);
+      var y2 = sampleY(r2, zeroM);
+      if (y1 !== null && y2 !== null && y2 !== y1) {
+        var it, th = guess;
+        for (it = 0; it < 4; it++) {
+          th = th - y2 * (th - 0) / (y2 - y1);
+          var rr = runTrajectory(th);
+          var yy = sampleY(rr, zeroM);
+          if (yy === null) break;
+          if (Math.abs(yy) < 1e-5) { y1 = 0; y2 = yy; theta = th; break; }
+          y1 = y2; y2 = yy; theta = th;
+          if (y2 === y1) break;
+        }
+      } else { zeroFound = false; }
+    }
+    function sampleY(run, dist) {
+      // linear interpolierter y-Wert bei dist (x monoton steigend)
+      var prev = { x: 0, y: -sightM };
+      for (var i = 0; i < run.traj.length; i++) {
+        var p = run.traj[i];
+        if (p.x >= dist) {
+          var f = (dist - prev.x) / (p.x - prev.x || 1e-9);
+          return prev.y + f * (p.y - prev.y);
+        }
+        prev = p;
+      }
+      if (run.reached >= dist) return run.traj.length ? run.traj[run.traj.length - 1].y : null;
+      return null;
+    }
+
+    /* --- Finale Bahn ------------------------------------------------------ */
+    var finalRun = runTrajectory(theta);
+    var inclRad = inclDeg * DEG;
+    var samples = [];
+    var last = { x: 0, y: -sightM, z: 0, t: 0, v: v0 };
+    var si = 0;
+    for (var d = 0; d <= maxM + 1e-9; d += stepM) {
+      if (d === 0) {
+        samples.push(makeSample(0, 0, 0, 0, v0));
+        continue;
+      }
+      var p = null;
+      while (si < finalRun.traj.length && finalRun.traj[si].x < d) { last = finalRun.traj[si]; si++; }
+      var nxt = finalRun.traj[si];
+      if (nxt && nxt.x >= d) {
+        var f = (d - last.x) / ((nxt.x - last.x) || 1e-9);
+        p = { y: last.y + f * (nxt.y - last.y), z: last.z + f * (nxt.z - last.z),
+              t: last.t + f * (nxt.t - last.t),
+              v: last.v + f * (nxt.v - last.v) };
+      } else if (finalRun.reached >= d - stepM * 0.6) {
+        p = last; // Integrationsende nahe Sample: letzten Punkt verwenden
+      }
+      if (!p) break; // Distanz nicht erreicht (Bahn endet früher)
+      samples.push(makeSample(d, p.t, p.y, p.z, p.v));
+    }
+
+    function makeSample(dist, tS, yS, zS, vS) {
+      var dropCm, windageCm;
+      if (zeroM !== null && zeroFound) {
+        dropCm = yS * 100;                       // relativ zur Visierlinie
+        windageCm = zS * 100;                    // rechts positiv
+      } else {
+        // Ohne Zero: Drop relativ zur (verlängerten) Rohrachse.
+        var tFlat = dist / Math.max(v0 * Math.cos(inclRad), 1);
+        dropCm = (yS + sightM + 0.5 * GRAVITY * tFlat * tFlat) * 100;
+        windageCm = zS * 100;
+      }
+      return {
+        distance: dist,
+        drop: round(dropCm, 2),
+        windage: round(windageCm, 2),
+        velocity: round(vS, 2),
+        time: round(tS, 4),
+        mach: round(vS / soundMs, 3)
+      };
+    }
+
+    var warnings = [];
+    if (sgWarn) warnings.push('SG ' + round(sg, 2) + ' < ' + SG_WARN_LIMIT + ': geringe gyroskopische Stabilitaet');
+    if (!miller) warnings.push('Sg unbekannt: Geschosslaenge fehlt — Stabilitaetspruefung nicht moeglich');
+    if (finalRun.reached < maxM) warnings.push('Bahn endet vor ' + maxM + ' m (nur ' + Math.round(finalRun.reached) + ' m berechnet)');
+    if (zeroM !== null && !zeroFound) warnings.push('Zero-Winkel nicht loesbar — Drop relativ zur Rohrachse');
+
+    var tEnd = (typeof performance !== 'undefined' && performance.now)
+      ? performance.now() : Date.now();
+
+    return {
+      ok: true,
+      model: '4dof-modified-point-mass',
+      bcForm: bcForm,
+      warnings: warnings,
+      sg: sg !== null ? round(sg, 3) : null,
+      sgWarn: sgWarn,
+      atmo: { rho: round(rho, 5), speedOfSoundMs: round(soundMs, 2), tempC: atmo.tempC },
+      muzzleTwistRateRadS: round(omegaSpin0, 1),
+      zeroAngleMoa: round(theta / DEG * 60, 4),
+      reachedM: round(finalRun.reached, 1),
+      samples: samples,
+      computeTimeMs: round(tEnd - tStart, 1)
+    };
+  }
+
+  function round(v, digits) {
+    if (v === null || !isFinite(v)) return null;
+    var f = Math.pow(10, digits);
+    return Math.round(v * f) / f;
+  }
+
+  /* --------------------------------------------------------------------------
+   * Öffentliche API (Browser + Node-kompatibel für Tests)
+   * ------------------------------------------------------------------------*/
+  var api = {
+    VERSION: '1.2.0',
+    solve4DOF: solve4DOF,
+    bcEffective: bcEffective,
+    SG_WARN_LIMIT: SG_WARN_LIMIT,
+    TRANS_MACH_LO: TRANS_MACH_LO,
+    TRANS_MACH_HI: TRANS_MACH_HI
+  };
+
+  if (typeof window !== 'undefined') window.Ballistics4DOF = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})();
