@@ -1,0 +1,226 @@
+# 4DOF Paritaets-Matrix R1-R4 — Rohoutput
+# Zielobjekt: .308 Win 168gr SMK, G1=0.462 konst., v0=780 m/s,
+# Atmosphaere 15C/1013.25hPa/50%RH/0m, Wind 0, Neigung 0,
+# Zero 100 m, SightHeight 4.0 cm (R3: 0 cm).
+
+== R1 parity (effects off, transsonic off, cap off, sight 4cm) ==
+   computeTimeMs=36  zeroAngleMoa=0  warnings=["Sg unbekannt: Geschosslaenge fehlt — Stabilitaetspruefung nicht moeglich","Zero-Winkel nicht loesbar — Drop relativ zur Rohrachse"]
+   dist |      v |      t |   drop(cm) | JBMv | JBMt | JBMdrop | dv | dt | ddrop
+    300 |  589.06 |  0.4432 |    -15.39 |   601 | 0.552 |     56 | -11.9 | -0.1088 |   -71.4
+    500 |  484.83 |  0.8181 |    -80.37 |   528 |     1 |    195 | -43.2 | -0.1819 |  -275.4
+    800 |  375.23 |  1.5292 |   -395.33 |   448 |  1.76 |    570 | -72.8 | -0.2308 |  -965.3
+
+== R2 parity + transsonic ON (cap off, effects off) ==
+   computeTimeMs=50  zeroAngleMoa=0  warnings=["Sg unbekannt: Geschosslaenge fehlt — Stabilitaetspruefung nicht moeglich","Zero-Winkel nicht loesbar — Drop relativ zur Rohrachse"]
+   dist |      v |      t |   drop(cm) | JBMv | JBMt | JBMdrop | dv | dt | ddrop
+    300 |  589.06 |  0.4432 |    -15.39 |   601 | 0.552 |     56 | -11.9 | -0.1088 |   -71.4
+    500 |  484.83 |  0.8181 |    -80.37 |   528 |     1 |    195 | -43.2 | -0.1819 |  -275.4
+    800 |  374.54 |  1.5293 |   -395.35 |   448 |  1.76 |    570 | -73.5 | -0.2307 |  -965.4
+
+== R3 parity, sightHeight = 0 ==
+   computeTimeMs=13  zeroAngleMoa=0  warnings=["Sg unbekannt: Geschosslaenge fehlt — Stabilitaetspruefung nicht moeglich","Zero-Winkel nicht loesbar — Drop relativ zur Rohrachse"]
+   dist |      v |      t |   drop(cm) | JBMv | JBMt | JBMdrop | dv | dt | ddrop
+    300 |  589.06 |  0.4432 |    -15.39 |   601 | 0.552 |     56 | -11.9 | -0.1088 |   -71.4
+    500 |  484.83 |  0.8181 |    -80.37 |   528 |     1 |    195 | -43.2 | -0.1819 |  -275.4
+    800 |  375.23 |  1.5292 |   -395.33 |   448 |  1.76 |    570 | -72.8 | -0.2308 |  -965.3
+
+== R4 isolated drag path (naked table, solver constants) ==
+   dist |      v |      t |   drop(cm) | JBMv | JBMt | JBMdrop | dv | dt | ddrop
+    300 |  588.46 |   0.445 |      93.5 |   601 | 0.552 |     56 | -12.5 |  -0.107 |    37.5
+    500 |  484.39 |    0.82 |     288.7 |   528 |     1 |    195 | -43.6 |   -0.18 |    93.7
+    800 |   374.7 |   1.535 |     924.5 |   448 |  1.76 |    570 | -73.3 |  -0.225 |   354.5
+
+# JBM-Referenz (Soll): {"300":{"v":601,"t":0.552,"drop":56},"500":{"v":528,"t":1,"drop":195},"800":{"v":448,"t":1.76,"drop":570}}
+# Hornady-4DOF-Referenz (B2, Plausibilitaet): {"300":{"v":606,"t":0.548,"drop":52},"500":{"v":542,"t":0.987,"drop":188},"800":{"v":468,"t":1.706,"drop":528}}
+
+JSON_START
+{
+ "config": {
+  "v0Ms": 780,
+  "bc": 0.462,
+  "bcForm": "g1",
+  "weightGr": 168,
+  "diameterIn": 0.308,
+  "twistIn": 10,
+  "latitudeDeg": 45,
+  "azimuthDeg": 0,
+  "inclDeg": 0,
+  "tempC": 15,
+  "pressureHpa": 1013.25,
+  "humidity": 50,
+  "altitudeM": 0,
+  "windSpeedMs": 0,
+  "windDirDeg": 0,
+  "zeroDistanceM": 100,
+  "sightHeightIn": 1.574803149606299,
+  "stepM": 50,
+  "maxDistanceM": 1000
+ },
+ "distances": [
+  300,
+  500,
+  800
+ ],
+ "jbm": {
+  "300": {
+   "v": 601,
+   "t": 0.552,
+   "drop": 56
+  },
+  "500": {
+   "v": 528,
+   "t": 1,
+   "drop": 195
+  },
+  "800": {
+   "v": 448,
+   "t": 1.76,
+   "drop": 570
+  }
+ },
+ "hornady": {
+  "300": {
+   "v": 606,
+   "t": 0.548,
+   "drop": 52
+  },
+  "500": {
+   "v": 542,
+   "t": 0.987,
+   "drop": 188
+  },
+  "800": {
+   "v": 468,
+   "t": 1.706,
+   "drop": 528
+  }
+ },
+ "runs": [
+  {
+   "label": "R1 parity (effects off, transsonic off, cap off, sight 4cm)",
+   "ok": true,
+   "computeTimeMs": 36,
+   "zeroAngleMoa": 0,
+   "warnings": [
+    "Sg unbekannt: Geschosslaenge fehlt — Stabilitaetspruefung nicht moeglich",
+    "Zero-Winkel nicht loesbar — Drop relativ zur Rohrachse"
+   ],
+   "rows": [
+    {
+     "distance": 300,
+     "v": 589.06,
+     "t": 0.4432,
+     "drop": -15.39,
+     "windage": 0
+    },
+    {
+     "distance": 500,
+     "v": 484.83,
+     "t": 0.8181,
+     "drop": -80.37,
+     "windage": 0
+    },
+    {
+     "distance": 800,
+     "v": 375.23,
+     "t": 1.5292,
+     "drop": -395.33,
+     "windage": 0
+    }
+   ]
+  },
+  {
+   "label": "R2 parity + transsonic ON (cap off, effects off)",
+   "ok": true,
+   "computeTimeMs": 50,
+   "zeroAngleMoa": 0,
+   "warnings": [
+    "Sg unbekannt: Geschosslaenge fehlt — Stabilitaetspruefung nicht moeglich",
+    "Zero-Winkel nicht loesbar — Drop relativ zur Rohrachse"
+   ],
+   "rows": [
+    {
+     "distance": 300,
+     "v": 589.06,
+     "t": 0.4432,
+     "drop": -15.39,
+     "windage": 0
+    },
+    {
+     "distance": 500,
+     "v": 484.83,
+     "t": 0.8181,
+     "drop": -80.37,
+     "windage": 0
+    },
+    {
+     "distance": 800,
+     "v": 374.54,
+     "t": 1.5293,
+     "drop": -395.35,
+     "windage": 0
+    }
+   ]
+  },
+  {
+   "label": "R3 parity, sightHeight = 0",
+   "ok": true,
+   "computeTimeMs": 13,
+   "zeroAngleMoa": 0,
+   "warnings": [
+    "Sg unbekannt: Geschosslaenge fehlt — Stabilitaetspruefung nicht moeglich",
+    "Zero-Winkel nicht loesbar — Drop relativ zur Rohrachse"
+   ],
+   "rows": [
+    {
+     "distance": 300,
+     "v": 589.06,
+     "t": 0.4432,
+     "drop": -15.39,
+     "windage": 0
+    },
+    {
+     "distance": 500,
+     "v": 484.83,
+     "t": 0.8181,
+     "drop": -80.37,
+     "windage": 0
+    },
+    {
+     "distance": 800,
+     "v": 375.23,
+     "t": 1.5292,
+     "drop": -395.33,
+     "windage": 0
+    }
+   ]
+  },
+  {
+   "label": "R4 isolated drag path (naked table, solver constants)",
+   "rows": [
+    {
+     "distance": 300,
+     "v": 588.46,
+     "t": 0.445,
+     "drop": 93.5,
+     "note": "drop umgerechnet auf Visierlinie (100m-Zero-Naeherung flach)"
+    },
+    {
+     "distance": 500,
+     "v": 484.39,
+     "t": 0.82,
+     "drop": 288.7,
+     "note": "drop umgerechnet auf Visierlinie (100m-Zero-Naeherung flach)"
+    },
+    {
+     "distance": 800,
+     "v": 374.7,
+     "t": 1.535,
+     "drop": 924.5,
+     "note": "drop umgerechnet auf Visierlinie (100m-Zero-Naeherung flach)"
+    }
+   ]
+  }
+ ]
+}
+JSON_END

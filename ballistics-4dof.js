@@ -289,7 +289,13 @@
                 ((typeof global !== 'undefined') ? global : {});
         return {
           noMagnus: !!(w && w.__TEST_NO_MAGNUS) || !!g.__TEST_NO_MAGNUS,
-          noCoriolis: !!(w && w.__TEST_NO_CORIOLIS) || !!g.__TEST_NO_CORIOLIS
+          noCoriolis: !!(w && w.__TEST_NO_CORIOLIS) || !!g.__TEST_NO_CORIOLIS,
+          /* Parity-Modus (Punkt-1-Verifikation, Matrix-R1/R3):
+             __TEST_NO_TRANSSONIC  -> bcEffective = konst. BC (keine Fenster-Reduktion)
+             __TEST_NO_CAP         -> Buckel-Kappe aus (rohe Cd-Tabelle)
+             Nur für Tests; Physik-Modus bleibt Standard. */
+          noTranssonic: !!(w && w.__TEST_NO_TRANSSONIC) || !!g.__TEST_NO_TRANSSONIC,
+          noCap: !!(w && w.__TEST_NO_CAP) || !!g.__TEST_NO_CAP
         };
       }
 
@@ -313,13 +319,13 @@
          die G7-Tabelle bereits flacher ist -> cap nur bei 'g1'. */
       var cdRaw = cdFromTable(bcForm, mach);
       var cd = cdRaw;
-      if (bcForm === 'g1') {
+      var flags = TEST_FLAGS();
+      if (bcForm === 'g1' && !flags.noCap) {
         var cdCap = CD_CAP_FACTOR * cdFromTable('g1', 1.0);
         if (cd > cdCap) cd = cdCap;
       }
-      var bcEff = bcEffective(bc, mach);                 // + Wiki-transsonische BC-Reduktion (nur im Fenster 0.8..1.2)
+      var bcEff = flags.noTranssonic ? bc : bcEffective(bc, mach); // Wiki-transsonische BC-Reduktion (nur im Fenster 0.8..1.2)
       var dragK = DRAG_SI * rho * cd / bcEff;            // 1/m; a = -dragK*vRel*v_rel
-      var flags = TEST_FLAGS();
       /* Sg fuer die Spin-Drift-Skalierung: Miller mit Geschosslaenge, sonst
          Boattail-Naeherung L/D = 3.3 in derselben Miller/Black-Formel wie
          ballistics.millerStability (damit SD korrekt mit Masse/Drall/Sg
