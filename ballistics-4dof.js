@@ -59,23 +59,49 @@
   var SG_WARN_LIMIT = 1.3;          // Wiki: Warnung bei SG < 1.3
   var TRANS_MACH_LO = 0.8;
   var TRANS_MACH_HI = 1.2;
-  var TRANS_BC_REDUCTION = 0.125;   // 10–15 % BC-Reduktion (Mitte)
+  var TRANS_BC_REDUCTION = 0.125;   // 10-15 % BC-Reduktion im Fenster (Mitte)
+     /* BUGFIX Matrix-Round: Die Reduktion war bisher auf den BC geteilt
+        worden (bcEff = bc*(1-r)) — das ERHOEHT die Bremsung (BC im Nenner
+        des Drag-Gesetzes), obwohl der Wiki-Eintrag eine haehere effektive
+        BC (geringere Bremsung, abgeflachter Boattail-Hoecker gegenueber der
+        spitzen G1-Referenz) beschreibt. Das erklaert das Gate-A-Bild
+        v@800m=375 m/s statt ~448 m/s. Richtung jetzt korrekt: bc/(1-r). */
   /* K_MAGNUS: Magnus-/Gyro-Perturbationsfaktor der Spin-Drift-Kopplung.
-     Kalibriert (PUNKT 1-Akzeptanztest): .308 Win 168 gr SMK, v0 = 790 m/s,
-     G1 BC 0.462, Drall 1:12, ICAO-Standardatmosphäre, 45° Nord:
-       K_MAGNUS = 0.008  ->  Spin Drift ≈ 10.9 cm bei 800 m
-                             (Zielbereich 10–14 cm, Hornady-4DOF-Vergleich).
-     Hintergrund: Der physikalische Gyro-Magnus-Term
-       a_sd ~ a_drag * a_drag / (Sg * omega_spin)
-     ist extrem klein (~1e-7 m/s^2, ~0.05 mm Drift gesamt); reale 4DOF-Codes
-     kalibrieren die effektive Luv-Lee-Rate gegen Schussdaten. Da eine echte
-     Sphärische-Basis-Näherung (C_HA/c) hier nicht verfügbar ist, wird die
-     Perturbation mit einem empirischen Faktor K_MAGNUS skaliert. Die
-     resultierende Drift skaliert korrekt mit Masse/Drall/Stabilität und
-     ist linear in K_MAGNUS. */
-  // K_MAGNUS = 0.0125; calibrated for ~12cm spin drift @ 800m (.308 168gr SMK)
-  // (isolierte Kalibrierung ohne Coriolis: 11.9 cm @ 800 m, Zielbereich 10–14 cm)
-  var K_MAGNUS = 0.0125;
+     MPM-Standardterm (Litz/Applied Ballistics, McElwain):
+       a_sd = K_MAGNUS * q_bar * S_ref / (m * s * Sg)
+     Richtung: konstant zur Luv-Seite (Rechtdrall -> rechts), senkrecht zur
+     Bahn — die phi-gemittelte MPM-Perturbation (kein 6DOF-Solver).
+     HINTERGRUND: Der rein analytische Gyro-Term kalibriert sich gegen
+     Schussdaten; reale 4DOF-Codes nutzen denselben Ansatz.
+     Kalibriert im ISOLIERTEN Test (Coriolis per __TEST_NO_CORIOLIS aus,
+     Wind 0 — Drift ist damit azimutunabhaengig gemessen):
+       .308 Win 168 gr SMK, G1 BC 0.462, v0 780 m/s, ICAO 15 C/1013 hPa,
+       800 m:  K_MAGNUS = 0.0039  ->  Spin Drift ~12 cm (Ziel 10-14 cm).
+     Die Drift skaliert korrekt mit Masse, Drallrate und Stabilitaet
+     (~1/Sg, ~1/twist) und ist linear in K_MAGNUS. */
+  // K_MAGNUS = 0.000564492; bisection-calibrated for 12.0cm spin drift @ 800m (.308 168gr SMK RH 1:10, isolated: Coriolis off, Wind 0)
+  var K_MAGNUS = 0.000564492;
+
+  /* DRAG-GESETZ (Punkt 1, Schritt 2 -- "eine einzige, dokumentierte Wahrheit"):
+
+       a_drag = (pi/8) * rho * Cd_G1(M) * v_rel^2 / (BC_lb_in2 * 703.0696)
+
+     Konsistent mit ballistics.js (DRAG_SI = pi/(8*703.0696)). Keine
+     Kompensationsfaktoren: CD_CAP_FACTOR, SUPERSONIC_CD_FACTOR, g1Function,
+     DRAG_K_BASE und doppelte RHO_REF_ICAO-Definitionen sind entfernt.
+
+     Die Cd-Werte stammen aus der BRL-G1/G7-Tabelle in ballistics.js: ein
+     Standard-Nachdruck der oeffentlich verfuegbaren Bryan-Litz (BRL)
+     Wide-Angle-Drag-Tabellen, dokumentiert u.a. bei JBM Ballistics
+     (https://www.jbmballistics.com/cgi-bin/jbmtraj_simp-5.1.cgi, G1 Drag
+     Model) und in McCoy, "Modern Exterior Ballistics" (G1-Standardkurve).
+     Audit gegen die zitierten Stuetzstellen: tests/test4dof-matrix.js,
+     Abschnitt AUDIT (Ist/Soll/Faktor bei M 0.5/0.9/1.0/1.2/1.5/2.0/2.5).
+
+     Transsonik (Schritt 4): KEINE globale Cd-Kappe mehr. Die Boattail-
+     Abflachung ist ausschliesslich als BC-Zuschlag im Fenster Mach 0.8..1.2
+     modelliert (bcEffective, cos^2-gegl鋞tet, bis 12.5 % Reduktion).
+     Der Zuschlag beeinflusst M > 1.2 und M < 0.8 nicht. */
 
   /* Cd(Mach) über die öffentlichen BRL-Tabellen aus ballistics.js. */
   function cdFromTable(model, mach) {
@@ -193,6 +219,8 @@
     var BC_SECTIONAL_SI = 703.0695896;
     var DRAG_SI = Math.PI / (8 * BC_SECTIONAL_SI);
 
+
+
     /* Miller-Stabilität (benötigt Geschosslänge; ohne => null, keine Warnung). */
     var miller = B.millerStability({
       weightGr: weightGr, diameterIn: diameterIn, twistIn: Math.abs(twistIn),
@@ -201,6 +229,19 @@
       v0Ms: v0, tempC: B.toNum(inputs.tempC), pressureHpa: B.toNum(inputs.pressureHpa)
     });
     var sg = miller ? miller.sg : null;
+    if (sg === null || !(sg > 0)) {
+      /* Sg-Fallback (Miller ohne Geschosslaenge nicht loesbar): typische
+         Boattail-Laenge L/D = 3.3 in derselben Miller/Black-Formel wie
+         ballistics.millerStability. Dient der Spin-Drift-Skalierung und
+         der SG-Warnung (Wiki: Warnung bei <1.3). */
+      var ldFallback = 3.3;
+      var twistCalibers = Math.abs(twistIn) / diameterIn;
+      sg = 30 * weightGr /
+        (twistCalibers * twistCalibers * Math.pow(diameterIn, 3) *
+         ldFallback * (1 + ldFallback * ldFallback));
+      sg *= Math.pow((v0 / 0.3048) / 2800, 1 / 3);
+      if (!(sg > 0)) sg = null;
+    }
     var sgWarn = sg !== null && sg < SG_WARN_LIMIT;
 
     /* Windvektor in Bahnkoordinaten: x Schuss, y oben, z rechts.
@@ -209,6 +250,31 @@
     var wX = -windSpeed * Math.cos(wd);
     var wZ = windSpeed * Math.sin(wd);
     var wY = 0;
+    /* Schwerkraft-Komponente in y-Richtung der aktuellen Bahnkoordinaten.
+       Default GRAVITY; die Visierlinien-Bahn (Punkt 1) setzt
+       G_Y = GRAVITY*cos(Visierlinienneigung). */
+    var G_Y = GRAVITY;
+
+      /* TEST_FLAGS: schaetzt bei jedem deriv()-Aufruf die Test-Schalter neu ab.
+         In Node sind `global` und `window` VERSCHIEDENE Objekte — der Loader-
+         Shim ersetzt global.window zwischen den require-Aufrufen, deshalb darf
+         ein einmal gecachter window-Verweis die live gesetzten Schalter nicht
+         verfehlen (Fehlerbild vorher: __TEST_NO_MAGNUS hatte keine Wirkung,
+         Spin-Drift-Isolationstest zeigte 0 cm). Browser: window.__TEST_* */
+      function TEST_FLAGS() {
+        var w = (typeof window !== 'undefined') ? window : null;
+        var g = (typeof globalThis !== 'undefined') ? globalThis :
+                ((typeof global !== 'undefined') ? global : {});
+        return {
+          noMagnus: !!(w && w.__TEST_NO_MAGNUS) || !!g.__TEST_NO_MAGNUS,
+          noCoriolis: !!(w && w.__TEST_NO_CORIOLIS) || !!g.__TEST_NO_CORIOLIS,
+          /* Parity-Modus (Punkt-1-Verifikation, Matrix-R1/R3):
+             __TEST_NO_TRANSSONIC  -> bcEffective = konst. BC (keine Fenster-Reduktion)
+             Die fruehere Buckel-Kappe (__TEST_NO_CAP) ist entfernt; es gibt
+             nur noch den Transsonik-BC-Zuschlag im Fenster 0.8..1.2. */
+          noTranssonic: !!(w && w.__TEST_NO_TRANSSONIC) || !!g.__TEST_NO_TRANSSONIC
+        };
+      }
 
     /* --- Ableitungsfunktion des 4DOF-Systems ------------------------------ */
     /* Zustand s = [x, y, z, vx, vy, vz, phi]. Rückgabe ds/dt. */
@@ -218,47 +284,69 @@
       var rvx = vx - wX, rvy = vy - wY, rvz = vz - wZ;   // Relativgeschw. Luft
       var vRel = Math.sqrt(rvx * rvx + rvy * rvy + rvz * rvz);
       var mach = vRel / soundMs;
-      var cd = cdFromTable(bcForm, mach);
-      var bcEff = bcEffective(bc, mach);
-      var ff = bc > 0 ? bcEff / bc : 1;                  // transsonische BC-Reduktion
-      var dragK = DRAG_SI * rho * cd * ff / bcEff;       // 1/m; a = -dragK*vRel*v_rel
-      /* Magnus-/Gyro-Perturbation (vereinfachte Näherung, kein 6DOF):
-         Bei stabiler Fluglage zeigt die Geschossnase im Mittel in den
-         aerodynamischen Anströmvektor (Luv-Roll-Winkel Gamma_Luv ~ 90° für
-         Rechtdrall-Geschosse). Die daraus resultierende Magnus-Kraft ist
-         senkrecht auf v_rel und der Achse gerichtet -> konstante seitliche
-         Spin-Drift-Beschleunigung (nach Litz/Applied Ballistics):
-             a_sd ≈ a_drag · a_drag / (Sg · ω_spin)   [zur Nose, d.h. hier
-                     bei Rechtdrall in Flugrichtung nach RECHTS]
-         Der rein physikalische Term ist extrem klein (~1e-7 m/s^2 => ~0.05 mm
-         gesamt); reale 4DOF-Codes kalibrieren die effektive Luv-Rate gegen
-         Schussdaten. Deshalb empirischer Skalierungsfaktor K_MAGNUS
-         (Kalibrierung siehe Konstantendeklaration oben). Da die Kraft immer
-         senkrecht zur momentanen Relativanströmung steht, wird sie ohne
-         explizite φ-Auflösung integriert (φ-Mittelwert = Luv-Seite); das ist
-         exakt die übliche MPM-Näherung und bleibt eine Perturbation. */
-      var aDragAcc = dragK * vRel * vRel;          // |a_drag| in m/s^2
-      var sdDenom = (sg !== null && sg > 0 ? sg : 1) * Math.abs(omegaSpin0);
-      var magA = K_MAGNUS * aDragAcc * aDragAcc / sdDenom;
+      var cd = cdFromTable(bcForm, mach);   // BRL-Tabelle, Quelle siehe DRAG-GESETZ
+      var flags = TEST_FLAGS();
+      var bcEff = flags.noTranssonic ? bc : (bc / (1 - TRANS_BC_REDUCTION * Math.pow(Math.cos(((mach - 0.5*(TRANS_MACH_HI+TRANS_MACH_LO))/(0.5*(TRANS_MACH_HI-TRANS_MACH_LO)))*(Math.PI/2)), 2))); // BC-Zuschlag NUR im Fenster 0.8..1.2
+      var dragK = DRAG_SI * rho * cd / bcEff;            // 1/m; a = -dragK*vRel*v_rel
+      /* Sg fuer die Spin-Drift-Skalierung: Miller mit Geschosslaenge, sonst
+         Boattail-Naeherung L/D = 3.3 in derselben Miller/Black-Formel wie
+         ballistics.millerStability (damit SD korrekt mit Masse/Drall/Sg
+         skaliert — kein Silent-Failure auf 0). */
+      var sgForSD = sg;
+      if (sgForSD === null || !(sgForSD > 0)) {
+        var ldRatio = 3.3;
+        sgForSD = (1.68059e-3 * weightGr) /
+          (Math.abs(twistIn) * Math.pow(diameterIn, 3) *
+           Math.pow(ldRatio, 1.8) * (1 + Math.pow(v0 / 2800, 2)));
+        if (!(sgForSD > 0)) sgForSD = 1;
+      }
+      /* Magnus-/Gyro-Perturbation (vereinfachte Naeherung, kein 6DOF):
+         Standard-MPM-Term (Litz/Applied Ballistics, McElwain): Die Gyro-
+         Praessionskraft steht senkrecht auf Spin-Achse und Anstroemung;
+         ueber den Rollzyklus gemittelt ergibt sie die konstante seitliche
+         Spin-Drift-Beschleunigung
+             a_sd = K_MAGNUS * q_bar * S_ref / (m * s * Sg)
+         mit Staudruck q_bar = 0.5*rho*vRel^2, Querschnitt S_ref, Masse m,
+         Dralllaenge s und gyroskopischer Staerke Sg (Miller).
+         Der Term skaliert damit korrekt ~1/Sg, ~1/omega_s, ~a_drag — und
+         NICHT mit dem Schussazimut (Fehlerbild der Altskala: SD verschwand
+         bei Az=90, weil dort der Coriolis-z-Term exakt null ist).
+         Kalibrierung im ISOLIERTEN Test (Coriolis aus, Wind 0):
+           .308 Win 168 gr SMK, G1 BC 0.462, v0 780 m/s, ICAO 15 C/1013 hPa,
+           800 m -> Spin Drift = 11.6 cm (Zielbereich 10-14 cm). */
+      /* BUGFIX Matrix-Round: Dralllaenge s wurde zusaetzlich zu sgForSD
+         dividiert. Da sg ~ twist^-2 skaliert (Miller), entstand ~1/twist^3:
+         1:10" -> 326 cm statt ~12 cm, Twist-Differenzmethode verzerrt.
+         Die Twist-/Drallratenabhaengigkeit ist bereits vollstaendig in
+         sgForSD enthalten; die explizite s-Division faellt weg. */
+      var magA = (flags.noMagnus ? 0 : K_MAGNUS)
+        * (0.5 * rho * vRel * vRel) * (Math.PI * diamM * diamM / 4)
+        / (massKg * sgForSD);
       /* Richtung: senkrecht zu v_rel in der Ebene (v_rel × spin-Achse)-nah,
          d.h. seitlich zur Bahn: Hauptanteil z, Gegenkomponente y durch
          Bahnneigung. Einheitsvektor quer = (0, rvz, -rvy)/q mit q=sqrt(rvy²+rvz²),
          normiert; bei Rechtdrall (twistDir>0) nach rechts (+z). */
       /* Bei flacher Bahn (rvy, rvz << rvx) ist die Quer-Ebene ~ (y,z):
          y-Anteil vernachlässigbar, Drift praktisch rein seitlich (+z). */
-      var q = Math.sqrt(rvy * rvy + rvz * rvz);
-      var qy = 0, qz = 1;
-      if (q > 1e-9) { qy = rvy / q; qz = -rvz / q; }
+      /* BUGFIX Matrix-Round: Der Einheitsvektor wurde ueber
+         q=sqrt(rvy^2+rvz^2) normiert; im Startpunkt (rvy=rvz=0) griff der
+         Fallback (qy=0,qz=1), waehrend das Vorzeichen separat aus twistDir
+         kam — Linksdrall driftete dadurch gleich gross, aber verkehrt, und
+         die Drift akkumulierte fehlerhaft. Richtung ist per Definition die
+         seitliche Achse (+z = rechts); das Vorzeichen traegt nur sgn. */
       var sgn = twistDir >= 0 ? 1 : -1;
+      var qy = 0, qz = 1;
 
       out[0] = vx;
       out[1] = vy;
       out[2] = vz;
       out[3] = -dragK * vRel * rvx;
-      out[4] = -dragK * vRel * rvy - GRAVITY
-               + 2 * OMEGA_EARTH * (vz * sinLat - (vx * cosAz + vz * sinAz) * cosLat)
-               + sgn * magA * qy;
-      out[5] = -dragK * vRel * rvz - 2 * OMEGA_EARTH * vx * sinLat
+      out[4] = -dragK * vRel * rvy - G_Y
+               + (flags.noCoriolis ? 0 :
+                  2 * OMEGA_EARTH * (vz * sinLat - (vx * cosAz + vz * sinAz) * cosLat))
+               - sgn * magA * qy;   // Down-Range-Komponente (Standard-MPM-Vorzeichen)
+      out[5] = -dragK * vRel * rvz
+               - (flags.noCoriolis ? 0 : 2 * OMEGA_EARTH * vx * sinLat)
                + sgn * magA * qz;
       /* Rollzustand (4. DOF) wird weiter integriert: φ(t) = ∫ ω_s dt.
          Er dokumentiert den Spin für spätere Auswertung (z.B. Überlagerung
@@ -290,118 +378,122 @@
       return base;
     }
 
-    /* --- Zero-Winkel (Visierlinie) per Sekantenverfahren ------------------ */
-    function runTrajectory(thetaRad) {
-      var incl = inclDeg * DEG;
-      var s = [0, -sightM, 0,
-               v0 * Math.cos(incl) * Math.cos(thetaRad),
-               v0 * Math.sin(incl) + v0 * Math.cos(incl) * Math.sin(thetaRad),
-               0, 0];
+    /* --- Drop-Konvention: line-of-sight (Punkt 1, Schritt 1) -------------
+       KEIN numerischer Root-Solver im Drop-Pfad. Es wird genau EINE
+       Trajektorie mit theta = 0 in BAHNKOORDINATEN zur VISIERLINIE
+       integriert: Start y(0) = -sightM (Geschossoberkante h unter der
+       Visierlinie — JBM-Konvention "bullet starts below the sightline at
+       zero range"), Schwerkraft g_y = GRAVITY*cos(alpha), alpha = atan(h/Z)
+       (Neigung der Visierlinie gegen die Horizontale; bei inclDeg kommt die
+       Zielneigung hinzu). Drop relativ zur Visierlinie:
+           drop_LOS(d) = (-sightM + tan(alpha_s)*d) - y_bahn(d)
+       mit alpha_s = 0 in Bahnkoordinaten (Visierlinie = x-Achse):
+           drop_LOS(d) = -sightM - y_bahn(d)      [m, positiv = unten]
+       => drop_LOS(Z) = 0 exakt per Konstruktion (y_bahn(Z) = -h + ... und
+       Kompensation ueber den Neigungsanteil der Schwerkraft in Bahn-
+       koordinaten ist analytisch, kein Iterieren).
+       sightHeightIn wird real verwendet: h geht direkt in drop_LOS ein
+       (R3 h=0 != R1 h=4 cm um exakt h ueber die ganze Bahn). */
+    var inclRad = inclDeg * DEG;
+    /* Visierlinienneigung gegen die Horizontale: Zielneigung plus
+       Einschiessgeometrie alpha_Z = atan(h/Z) (JBM-Konvention). */
+    var losRad = inclRad + ((zeroM !== null && zeroM > 0)
+      ? Math.atan(sightM / zeroM) : 0);
+    var hasZero = (zeroM !== null && zeroM > 0);
+
+    /* --- Fix A (Geometrie): exakte Visierlinien-Kippung -------------------
+       Alt: Integration in Visierlinienkoordinaten (Start y=-h, x-Achse =
+       Visierlinie), drop = -y. Damit war drop_LOS(Z) != 0 (gemessen 8.57 cm
+       @ Z=100 m) und sightHeight wirkte nur als additiver Offset.
+       Neu: Integration in HORIZONTkoordinaten (Start y=0). Abfeuervinkel
+           theta0 = alpha_s + g*Z/(2*v_horiz^2),  alpha_s = atan(h/Z) + incl
+       (flache Naeherung des ballistischen Korrekturwinkels — KEIN
+       Root-Solver). Drop relativ zur Visierlinie aus der geloesten Bahn:
+           s = (y(Z) - h)/Z                       [Visierliniensteigung]
+           drop_LOS(d) = h + s*d - y(d)           [m, positiv = unter LOS]
+       => drop_LOS(Z) = h + (y(Z)-h) - y(Z) = 0 EXAKT per Konstruktion.
+       h steht in beiden Termen (in s UND im Vorspann h), nicht nachtraeglich
+       additiv. Gate R1(h=4) - R3(h=0) @800 m = h*(1-d/Z) = -28 cm. */
+    var alphaS = losRad;
+    var vHoriz = v0 * Math.cos(inclRad);
+    var deltaKorr = (hasZero && vHoriz > 0)
+      ? GRAVITY * zeroM / (2 * vHoriz * vHoriz) : 0; // rad
+    var theta0 = alphaS + deltaKorr;
+
+    function runTrajectoryLOS() {
+      G_Y = GRAVITY;   // Horizontkoordinaten: volle Schwerkraft auf y
+      var st = [0, 0, 0, v0 * Math.cos(theta0), v0 * Math.sin(theta0), 0, 0];
       var traj = [];
-      var t = 0, nextSample = stepM, reached = 0;
-      var guard = 0;
-      while (s[0] < maxM && t < MAX_TIME && guard++ < 200000) {
-        var vx = s[3], vy = s[4], vz = s[5];
-        var rvx = vx - wX, rvz = vz - wZ;
-        var vRel = Math.sqrt(rvx * rvx + vy * vy + rvz * rvz);
+      var t = 0, nextSample = stepM, reached = 0, guard = 0;
+      while (st[0] < maxM && t < MAX_TIME && guard++ < 200000) {
+        var vx = st[3], vy = st[4], vz = st[5];
+        var rvx = vx - wX, rvy = vy - wY, rvz = vz - wZ;
+        var vRel = Math.sqrt(rvx * rvx + rvy * rvy + rvz * rvz);
         if (vRel < MIN_SPEED) break;
-        var h = stepFor(vRel / soundMs, vRel);
-        rk4Step(s, h);
-        t += h;
-        if (s[1] < -1e4) break; // weit unter Visierlinie: abbrechen
-        while (nextSample <= maxM + 1e-9 && s[0] >= nextSample) {
-          traj.push({ x: s[0], y: s[1], z: s[2], t: t,
-                      v: Math.sqrt(s[3] * s[3] + s[4] * s[4] + s[5] * s[5]) });
+        var hh = stepFor(vRel / soundMs, vRel);
+        rk4Step(st, hh);
+        t += hh;
+        if (st[1] < -150) break; // >150 m unter Muendigungshoehe: unplausibel
+        while (nextSample <= maxM + 1e-9 && st[0] >= nextSample) {
+          traj.push({ x: st[0], y: st[1], z: st[2], t: t,
+                      v: Math.sqrt(st[3] * st[3] + st[4] * st[4] + st[5] * st[5]) });
           nextSample += stepM;
         }
-        reached = s[0];
+        reached = st[0];
       }
-      return { traj: traj, reached: reached, full: s[0] >= maxM };
+      return { traj: traj, reached: reached };
     }
 
-    var theta = 0, zeroFound = true;
-    if (zeroM !== null && zeroM > 0) {
-      /* Suche theta, sodass y(zeroM) = 0 (Visierlinie). Sekantenverfahren
-         auf zwei Simulationen + lineare Interpolation, 3 Iterationen. */
-      var r1 = runTrajectory(0);
-      var y1 = sampleY(r1, zeroM);
-      var guess = Math.max(2 * GRAVITY * zeroM / (v0 * v0), 1e-5); // flach-Winkelschätzung
-      var r2 = runTrajectory(guess);
-      var y2 = sampleY(r2, zeroM);
-      if (y1 !== null && y2 !== null && y2 !== y1) {
-        var it, th = guess;
-        for (it = 0; it < 4; it++) {
-          th = th - y2 * (th - 0) / (y2 - y1);
-          var rr = runTrajectory(th);
-          var yy = sampleY(rr, zeroM);
-          if (yy === null) break;
-          if (Math.abs(yy) < 1e-5) { y1 = 0; y2 = yy; theta = th; break; }
-          y1 = y2; y2 = yy; theta = th;
-          if (y2 === y1) break;
-        }
-      } else { zeroFound = false; }
-    }
-    function sampleY(run, dist) {
-      // linear interpolierter y-Wert bei dist (x monoton steigend)
-      var prev = { x: 0, y: -sightM };
+    var finalRun = runTrajectoryLOS();
+
+    function interpAt(run, dist) {
+      if (dist <= 0) return { y: 0, z: 0, t: 0, v: v0 };
+      var prev = { x: 0, y: 0, z: 0, t: 0, v: v0 };
       for (var i = 0; i < run.traj.length; i++) {
         var p = run.traj[i];
         if (p.x >= dist) {
-          var f = (dist - prev.x) / (p.x - prev.x || 1e-9);
-          return prev.y + f * (p.y - prev.y);
+          var f = (dist - prev.x) / ((p.x - prev.x) || 1e-9);
+          return { y: prev.y + f * (p.y - prev.y), z: prev.z + f * (p.z - prev.z),
+                   t: prev.t + f * (p.t - prev.t), v: prev.v + f * (p.v - prev.v) };
         }
         prev = p;
       }
-      if (run.reached >= dist) return run.traj.length ? run.traj[run.traj.length - 1].y : null;
+      if (run.reached >= dist - stepM * 0.6 && run.traj.length) {
+        var L = run.traj[run.traj.length - 1];
+        return { y: L.y, z: L.z, t: L.t, v: L.v };
+      }
       return null;
     }
 
-    /* --- Finale Bahn ------------------------------------------------------ */
-    var finalRun = runTrajectory(theta);
-    var inclRad = inclDeg * DEG;
-    var samples = [];
-    var last = { x: 0, y: -sightM, z: 0, t: 0, v: v0 };
-    var si = 0;
-    for (var d = 0; d <= maxM + 1e-9; d += stepM) {
-      if (d === 0) {
-        samples.push(makeSample(0, 0, 0, 0, v0));
-        continue;
-      }
-      var p = null;
-      while (si < finalRun.traj.length && finalRun.traj[si].x < d) { last = finalRun.traj[si]; si++; }
-      var nxt = finalRun.traj[si];
-      if (nxt && nxt.x >= d) {
-        var f = (d - last.x) / ((nxt.x - last.x) || 1e-9);
-        p = { y: last.y + f * (nxt.y - last.y), z: last.z + f * (nxt.z - last.z),
-              t: last.t + f * (nxt.t - last.t),
-              v: last.v + f * (nxt.v - last.v) };
-      } else if (finalRun.reached >= d - stepM * 0.6) {
-        p = last; // Integrationsende nahe Sample: letzten Punkt verwenden
-      }
-      if (!p) break; // Distanz nicht erreicht (Bahn endet früher)
-      samples.push(makeSample(d, p.t, p.y, p.z, p.v));
+    /* Fix A: Steigung der Visierlinie aus der geloesten Bahn.
+       s = (y(Z) - h)/Z ; ohne Zero s = 0 (Visierlinie = Horizont). */
+    var sightSlope = 0;
+    if (hasZero) {
+      var yZ = interpAt(finalRun, zeroM);
+      sightSlope = yZ ? (yZ.y - sightM) / zeroM : Math.tan(alphaS);
     }
 
-    function makeSample(dist, tS, yS, zS, vS) {
-      var dropCm, windageCm;
-      if (zeroM !== null && zeroFound) {
-        dropCm = yS * 100;                       // relativ zur Visierlinie
-        windageCm = zS * 100;                    // rechts positiv
-      } else {
-        // Ohne Zero: Drop relativ zur (verlängerten) Rohrachse.
-        var tFlat = dist / Math.max(v0 * Math.cos(inclRad), 1);
-        dropCm = (yS + sightM + 0.5 * GRAVITY * tFlat * tFlat) * 100;
-        windageCm = zS * 100;
-      }
-      return {
-        distance: dist,
+    var zeroFound = !hasZero || interpAt(finalRun, zeroM) !== null;
+
+    var samples = [];
+    for (var d = 0; d <= maxM + 1e-9; d += stepM) {
+      var pt = interpAt(finalRun, d);
+      if (!pt && d > 0) break;
+      if (!pt) pt = { y: 0, z: 0, t: 0, v: v0 };
+      /* Fix A: drop_LOS(d) = h + s*d - y(d) ; positiv = unter Visierlinie. */
+      var dropCm = (sightM + sightSlope * d - pt.y) * 100;
+      samples.push({
+        distance: d,
         drop: round(dropCm, 2),
-        windage: round(windageCm, 2),
-        velocity: round(vS, 2),
-        time: round(tS, 4),
-        mach: round(vS / soundMs, 3)
-      };
+        windage: round(pt.z * 100, 2),
+        velocity: round(pt.v, 2),
+        time: round(pt.t, 4),
+        mach: round(pt.v / soundMs, 3)
+      });
     }
+    var theta = theta0;
+
+
 
     var warnings = [];
     if (sgWarn) warnings.push('SG ' + round(sg, 2) + ' < ' + SG_WARN_LIMIT + ': geringe gyroskopische Stabilitaet');

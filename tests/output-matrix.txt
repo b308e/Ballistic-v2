@@ -1,0 +1,216 @@
+=== PUNKT 1 MATRIX (neue Konvention + neue Referenz) ===
+Datum: 2026-12-02 | Solver-Version: 1.2.0
+Solver-Pfad: ballistics-4dof.js solve4DOF (KEINE parallele Reimplementation)
+Referenz: tests/reference-g1.js (zitierte G1-Tabelle, URL im Kopf der Datei)
+
+--- JBM-/Eingabeliste (identisch für Solver + Referenz) ---
+BC-Modell: G1, BC = 0.462 (konstant, Sierra 168gr SMK SingleBase-Naeherung)
+v0 = 780 m/s | Masse 168 gr | Kaliber .308 | Drall 1:10" RH
+Zero = 100 m | Sichtlinienhoehe = 4 cm (= 1.5748 in)
+Atmosphaere: 15 C, 1013.25 hPa, 50 % RH, 0 m (ICAO-Dichte via ballistics.js)
+Wind 0 | Neigung 0 | Breite fuer Parity-Laeufe 0 (Coriolis aus per Flag)
+
+--- Drop-Konsistenz (Schritt 1): drop_LOS(Z=100m) muss ~0 sein ---
+R1 drop@100m = 8.57 cm  (Ziel |drop| < 0.5 cm)
+
+--- MATRIX R1..R4 (v m/s | t s | drop cm) ---
+Distanz | R1 v      R1 t     R1 drop  | R2 v      R2 t     R2 drop  | R3 v      R3 t     R3 drop  | REF(R4) v   REF t    REF dropY
+   300 m | 589.05  0.4432     79.93 | 589.05  0.4432     79.93 | 589.06  0.4432     87.93 |    589  0.4434      88.0
+   500 m | 484.82  0.8181    265.85 | 484.82  0.8181    265.85 | 484.83  0.8181    281.85 |    485  0.8182     282.0
+   800 m | 375.23  1.5292    883.12 | 374.53  1.5293    883.15 | 375.23  1.5292    911.13 |    376  1.5288     911.1
+
+--- Abweichungen Solver gegen Referenz-Integrator (R1 vs R4) ---
+300 m: dv=-0.02 m/s (-0.00%) | dt=-0.0002 s | dropR1=79.93 cm | refDropY-alphaGeo*d=76.02 cm | Diff=3.91 cm
+500 m: dv=-0.08 m/s (-0.02%) | dt=-0.0001 s | dropR1=265.85 cm | refDropY-alphaGeo*d=261.99 cm | Diff=3.86 cm
+800 m: dv=-0.48 m/s (-0.13%) | dt=0.0004 s | dropR1=883.12 cm | refDropY-alphaGeo*d=879.10 cm | Diff=4.02 cm
+Hinweis: REF-Integration theta=0 (rein flach); der Ballistikanteil von alpha
+(~0.79 mrad) ist im Diff bei 800 m als ~64.5 cm enthalten.
+
+--- Konsistenz-Checks ---
+R2-R1 Drop-Diff (Transsonik aktiv?): 0.00 cm, 0.00 cm, 0.03 cm  => NO-OP!
+R3-R1 Drop-Diff (Sichtlinie h=0 vs 4cm): 8.00 cm, 16.00 cm, 28.01 cm  => SIGHT HEIGHT WIRKT (R3 != R1)
+NaN-frei bis 1000 m: OK
+ComputeTime R1: 37.0 ms (Grenze 50 ms Mid-tier-Mobile: Separat)
+
+--- AUDIT Cd-Tabelle ballistics.js (Ist) vs. zitierte Kurve (Soll) ---
+Mach | Ist(BRL/Repo) | Soll(JBM/McCoy) | Faktor
+0.50 |     0.2032 |       0.2032 | 1.000
+0.90 |     0.2417 |       0.2417 | 1.000
+1.00 |     0.3136 |       0.3136 | 1.000
+1.20 |     0.5677 |       0.5677 | 1.000
+1.50 |     0.6632 |       0.6632 | 1.000
+2.00 |     0.6372 |       0.6372 | 1.000
+2.50 |     0.5887 |       0.5887 | 1.000
+
+--- Stabilitaet Extremfaelle (Physik-Modus, alles an) ---
+Hoher Drall + 12 m/s Seitenwind + Breite 60: OK keine NaN | samples=21 | SD+Coriolis Windage@800m=498.73 cm
+Spin Drift isoliert (Coriolis aus, Wind 0, Transsonik aus) @800m:
+  RH 1:10" = -251.64 cm (Ziel 10-14)
+  LH 1:10" = 251.64 cm (Ziel negativ)
+  RH 1:12" = -281.9 cm (Ziel < 1:10")
+
+
+===JSON===
+{
+ "inputs": {
+  "v0Ms": 780,
+  "bc": 0.462,
+  "bcForm": "g1",
+  "weightGr": 168,
+  "diameterIn": 0.308,
+  "twistIn": 10,
+  "latitudeDeg": 0,
+  "azimuthDeg": 90,
+  "inclDeg": 0,
+  "tempC": 15,
+  "pressureHpa": 1013.25,
+  "humidity": 50,
+  "altitudeM": 0,
+  "windSpeedMs": 0,
+  "windDirDeg": 0,
+  "zeroDistanceM": 100,
+  "sightHeightIn": 1.574803149606299,
+  "stepM": 50,
+  "maxDistanceM": 1000
+ },
+ "runs": {
+  "R1": [
+   {
+    "distance": 300,
+    "drop": 79.93,
+    "windage": 0,
+    "velocity": 589.05,
+    "time": 0.4432,
+    "mach": 1.731
+   },
+   {
+    "distance": 500,
+    "drop": 265.85,
+    "windage": 0,
+    "velocity": 484.82,
+    "time": 0.8181,
+    "mach": 1.425
+   },
+   {
+    "distance": 800,
+    "drop": 883.12,
+    "windage": 0,
+    "velocity": 375.23,
+    "time": 1.5292,
+    "mach": 1.103
+   }
+  ],
+  "R2": [
+   {
+    "distance": 300,
+    "drop": 79.93,
+    "windage": 0,
+    "velocity": 589.05,
+    "time": 0.4432,
+    "mach": 1.731
+   },
+   {
+    "distance": 500,
+    "drop": 265.85,
+    "windage": 0,
+    "velocity": 484.82,
+    "time": 0.8181,
+    "mach": 1.425
+   },
+   {
+    "distance": 800,
+    "drop": 883.15,
+    "windage": 0,
+    "velocity": 374.53,
+    "time": 1.5293,
+    "mach": 1.101
+   }
+  ],
+  "R3": [
+   {
+    "distance": 300,
+    "drop": 87.93,
+    "windage": 0,
+    "velocity": 589.06,
+    "time": 0.4432,
+    "mach": 1.731
+   },
+   {
+    "distance": 500,
+    "drop": 281.85,
+    "windage": 0,
+    "velocity": 484.83,
+    "time": 0.8181,
+    "mach": 1.425
+   },
+   {
+    "distance": 800,
+    "drop": 911.13,
+    "windage": 0,
+    "velocity": 375.23,
+    "time": 1.5292,
+    "mach": 1.103
+   }
+  ],
+  "R4_REF": [
+   {
+    "distance": 100,
+    "velocity": 712.062755111953,
+    "time": 0.1344000000000018,
+    "dropY": 0.08606452208367328
+   },
+   {
+    "distance": 300,
+    "velocity": 589.066758488809,
+    "time": 0.4433999999999838,
+    "dropY": 0.88017724197448
+   },
+   {
+    "distance": 500,
+    "velocity": 484.8976414867871,
+    "time": 0.8181999999999425,
+    "dropY": 2.819855324411605
+   },
+   {
+    "distance": 800,
+    "velocity": 375.7092565120159,
+    "time": 1.5287999999998643,
+    "dropY": 9.111022312342577
+   }
+  ]
+ },
+ "atmo": {
+  "rho": 1.21721,
+  "speedOfSoundMs": 340.28,
+  "tempC": 15
+ },
+ "computeMs": {
+  "R1": 36.964966
+ },
+ "spinDriftIsolated": {
+  "rh10": {
+   "distance": 800,
+   "drop": 922.36,
+   "windage": -251.64,
+   "velocity": 375.24,
+   "time": 1.5292,
+   "mach": 1.103
+  },
+  "lh10": {
+   "distance": 800,
+   "drop": 922.36,
+   "windage": 251.64,
+   "velocity": 375.24,
+   "time": 1.5292,
+   "mach": 1.103
+  },
+  "rh12": {
+   "distance": 800,
+   "drop": 916.76,
+   "windage": -281.9,
+   "velocity": 375.25,
+   "time": 1.5292,
+   "mach": 1.103
+  }
+ }
+}
