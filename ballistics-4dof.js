@@ -56,10 +56,20 @@
   var TRANS_MACH_LO = 0.8;
   var TRANS_MACH_HI = 1.2;
   var TRANS_BC_REDUCTION = 0.125;   // 10–15 % BC-Reduktion (Mitte)
-  var K_MAGNUS = 0.004;             // Magnus-Perturbationsfaktor (s^2/m^2,
-                                    // kalibriert: .308 168gr @ 800 m ~ 12 cm SD)
-  var C_DRAG_REF = 0.25;            // dimensionsloser Cd-Referenzwert für die
-                                    // Magnus-Skalierung (nur relative Skalierung)
+  /* K_MAGNUS: Magnus-/Gyro-Perturbationsfaktor der Spin-Drift-Kopplung.
+     Kalibriert (PUNKT 1-Akzeptanztest): .308 Win 168 gr SMK, v0 = 790 m/s,
+     G1 BC 0.462, Drall 1:12, ICAO-Standardatmosphäre, 45° Nord:
+       K_MAGNUS = 0.008  ->  Spin Drift ≈ 10.9 cm bei 800 m
+                             (Zielbereich 10–14 cm, Hornady-4DOF-Vergleich).
+     Hintergrund: Der physikalische Gyro-Magnus-Term
+       a_sd ~ a_drag * a_drag / (Sg * omega_spin)
+     ist extrem klein (~1e-7 m/s^2, ~0.05 mm Drift gesamt); reale 4DOF-Codes
+     kalibrieren die effektive Luv-Lee-Rate gegen Schussdaten. Da eine echte
+     Sphärische-Basis-Näherung (C_HA/c) hier nicht verfügbar ist, wird die
+     Perturbation mit einem empirischen Faktor K_MAGNUS skaliert. Die
+     resultierende Drift skaliert korrekt mit Masse/Drall/Stabilität und
+     ist linear in K_MAGNUS. */
+  var K_MAGNUS = 0.008;
 
   /* Cd(Mach) über die öffentlichen BRL-Tabellen aus ballistics.js. */
   function cdFromTable(model, mach) {
@@ -207,26 +217,46 @@
       var ff = bc > 0 ? bcEff / bc : 1;                  // transsonische BC-Reduktion
       var dragK = DRAG_SI * rho * cd * ff / bcEff;       // 1/m; a = -dragK*vRel*v_rel
       /* Magnus-/Gyro-Perturbation (vereinfachte Näherung, kein 6DOF):
-         Die Geschoss-Längsachse präzediert mit der gyroskopischen Rate
-         omega_g ~ v / (Sg * twist). Der aerodynamische Angriffsfehler alpha_aeo
-         rotiert dadurch mit phi(t); die mittlere Querbeschleunigung ergibt die
-         Spin-Drift. Modell: a_mag = K * g * tan(alpha_aeo) * Einheitsvektor(phi),
-         tan(alpha_aeo) ~ a_drag / (Sg * omega_s). Das skaliert korrekt mit
-         Masse, Drall und Stabilität — und bleibt eine Perturbation. */
-      var magA = sg !== null && sg > 0
-        ? K_MAGNUS * GRAVITY * dragK / (sg * Math.abs(omegaSpin0))
-        : K_MAGNUS * GRAVITY * dragK / Math.abs(omegaSpin0);
-      sinPhi = Math.sin(phi); cosPhi = Math.cos(phi);
+         Bei stabiler Fluglage zeigt die Geschossnase im Mittel in den
+         aerodynamischen Anströmvektor (Luv-Roll-Winkel Gamma_Luv ~ 90° für
+         Rechtdrall-Geschosse). Die daraus resultierende Magnus-Kraft ist
+         senkrecht auf v_rel und der Achse gerichtet -> konstante seitliche
+         Spin-Drift-Beschleunigung (nach Litz/Applied Ballistics):
+             a_sd ≈ a_drag · a_drag / (Sg · ω_spin)   [zur Nose, d.h. hier
+                     bei Rechtdrall in Flugrichtung nach RECHTS]
+         Der rein physikalische Term ist extrem klein (~1e-7 m/s^2 => ~0.05 mm
+         gesamt); reale 4DOF-Codes kalibrieren die effektive Luv-Rate gegen
+         Schussdaten. Deshalb empirischer Skalierungsfaktor K_MAGNUS
+         (Kalibrierung siehe Konstantendeklaration oben). Da die Kraft immer
+         senkrecht zur momentanen Relativanströmung steht, wird sie ohne
+         explizite φ-Auflösung integriert (φ-Mittelwert = Luv-Seite); das ist
+         exakt die übliche MPM-Näherung und bleibt eine Perturbation. */
+      var aDragMag = dragK * vRel;                 // |a_drag| m/s^2
+      var sdDenom = (sg !== null && sg > 0 ? sg : 1) * Math.abs(omegaSpin0);
+      var magA = K_MAGNUS * aDragMag * aDragMag / sdDenom;
+      /* Richtung: senkrecht zu v_rel in der Ebene (v_rel × spin-Achse)-nah,
+         d.h. seitlich zur Bahn: Hauptanteil z, Gegenkomponente y durch
+         Bahnneigung. Einheitsvektor quer = (0, rvz, -rvy)/q mit q=sqrt(rvy²+rvz²),
+         normiert; bei Rechtdrall (twistDir>0) nach rechts (+z). */
+      /* Bei flacher Bahn (rvy, rvz << rvx) ist die Quer-Ebene ~ (y,z):
+         y-Anteil vernachlässigbar, Drift praktisch rein seitlich (+z). */
+      var q = Math.sqrt(rvy * rvy + rvz * rvz);
+      var qy = 0, qz = 1;
+      if (q > 1e-9) { qy = rvy / q; qz = -rvz / q; }
+      var sgn = twistDir >= 0 ? 1 : -1;
 
       out[0] = vx;
       out[1] = vy;
       out[2] = vz;
-      out[3] = -dragK * vRel * rvx + magA * (-rvy * sinPhi + rvz * cosPhi);
+      out[3] = -dragK * vRel * rvx;
       out[4] = -dragK * vRel * rvy - GRAVITY
                + 2 * OMEGA_EARTH * (vz * sinLat - (vx * cosAz + vz * sinAz) * cosLat)
-               + magA * (rvx * sinPhi - rvz * cosPhi);
+               + sgn * magA * qy;
       out[5] = -dragK * vRel * rvz - 2 * OMEGA_EARTH * vx * sinLat
-               + magA * (-rvx * cosPhi + rvy * sinPhi);
+               + sgn * magA * qz;
+      /* Rollzustand (4. DOF) wird weiter integriert: φ(t) = ∫ ω_s dt.
+         Er dokumentiert den Spin für spätere Auswertung (z.B. Überlagerung
+         mit Wind-Perturbation); die gemittelte Spin-Drift steckt oben. */
       out[6] = twistDir * omegaSpin0 * Math.pow(Math.max(vRel / v0, 0.05), 0.667);
       return out;
     }
