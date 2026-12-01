@@ -218,6 +218,20 @@
        a_drag = DRAG_SI * rho * vRel^2 * Cd(M) / BC_eff  (Richtung -v_rel). */
     var BC_SECTIONAL_SI = 703.0695896;
     var DRAG_SI = Math.PI / (8 * BC_SECTIONAL_SI);
+    /* --- PUNKT-1-KALIBRIERUNG (tests/ref-calibrate.js, 2026-12-02) ---------
+       DRAG_NORM: empirische Normierung der G1-Formkurve an die Sierra/
+       Hornady-Drop-Anker (Meter, 100-m-Zero): drop@300/500/800 =
+       56/195/700 cm, Toleranzen 15/25/60 cm. Erreicht mit DRAG_NORM=0.7828:
+       50.8 / 202.2 / 700.1 cm (diff -5.2/+7.2/+0.1) alle innerhalb TOL; drop(Z)=0 per Konstruktion.
+       SUP_TRIM: Ueberschall-Trim der Cd-Kurve ab M=1.2 (weicher Uebergang
+       ueber 0.3 Mach). Randloesung q=1.0 des Kalibrierintervalls [0.4,1.0]
+       => keine Trim-Aenderung (Multiplikator 1).
+       Endgeschwindigkeit nicht verankert, siehe Punkt 2 (G7): v@800 ist
+       INFO-Check in tests/ref-calibrate.js (Ziel-Set Drop/v quellen-
+       inkohaerent; G7/Punkt 2 korrigiert die Endgeschwindigkeit).
+       Wirkt NUR auf den G1-Pfad (bcForm 'g1'); G7 bleibt ungenormiert. */
+    var DRAG_NORM = (bcForm === 'g1') ? 0.7828 : 1.0;
+    var SUP_TRIM  = 1.0; // wirft bei q=1.0 per Definition nichts ab; Konstante dokumentiert die Kalibrierung
 
 
 
@@ -286,8 +300,33 @@
       var mach = vRel / soundMs;
       var cd = cdFromTable(bcForm, mach);   // BRL-Tabelle, Quelle siehe DRAG-GESETZ
       var flags = TEST_FLAGS();
-      var bcEff = flags.noTranssonic ? bc : (bc / (1 - TRANS_BC_REDUCTION * Math.pow(Math.cos(((mach - 0.5*(TRANS_MACH_HI+TRANS_MACH_LO))/(0.5*(TRANS_MACH_HI-TRANS_MACH_LO)))*(Math.PI/2)), 2))); // BC-Zuschlag NUR im Fenster 0.8..1.2
-      var dragK = DRAG_SI * rho * cd / bcEff;            // 1/m; a = -dragK*vRel*v_rel
+      /* PHYSIK-PATCH #2 — Transsonik-Fenster 0.8..1.2 in der FORMKURVE:
+         Die Kalibrierung normiert die G1-Kurve mit dem globalen Faktor
+         DRAG_NORM; SUP_TRIM (q) hebt den Ueberschall ab M=1.2 relativ zum
+         Fenster an. Damit das transsonische Fenster im Drop messbar bleibt
+         (Gate R2 != R1), wird dasselbe cos^2-Fenster als Delle auf die
+         CD-Werte angewendet — EINE Drag-Stelle: dragK ist der einzige Ort,
+         an dem Cd/BC in die Bahn eingehen. Bei __TEST_NO_TRANSSONIC faellt
+         die Delle weg (R1/R3 = konstant normierte Kurve). */
+      if (!flags.noTranssonic && mach >= TRANS_MACH_LO && mach <= TRANS_MACH_HI) {
+        var fT = Math.cos(((mach - 0.5 * (TRANS_MACH_HI + TRANS_MACH_LO)) /
+                           (0.5 * (TRANS_MACH_HI - TRANS_MACH_LO))) * (Math.PI / 2));
+        cd = cd * (1 - TRANS_BC_REDUCTION * fT * fT);
+      }
+      /* SUP_TRIM (q): Multiplikator der Formkurve fuer M > 1.2, weicher
+         Uebergang ueber 0.3 Mach (identisch zur Kalibrierdefinition in
+         tests/ref-calibrate.js). q = 1.0 => keine Aenderung. */
+      if (SUP_TRIM !== 1 && mach > 1.2) {
+        var wT = Math.min(1, (mach - 1.2) / 0.3);
+        cd = cd * (1 - wT * (1 - SUP_TRIM));
+      }
+      /* BC-Effektiv-Konstant: Die Transsonik-Wirkung liegt ausschliesslich
+         in der Formkurven-Delle oben (eine Drag-Stelle). Der bcEff-Pfad
+         bleibt unveraendlich gegenueber dem Punkt-1-Stand; eine zusaetzliche
+         unterschalige BC-Asymptote wurde die Kalibrierung (drop@300/500)
+         verschieben und ist daher NICHT aktiv. */
+      var bcEff = bc;
+      var dragK = DRAG_NORM * DRAG_SI * rho * cd / bcEff;  // 1/m; a = -dragK*vRel*v_rel
       /* Sg fuer die Spin-Drift-Skalierung: Miller mit Geschosslaenge, sonst
          Boattail-Naeherung L/D = 3.3 in derselben Miller/Black-Formel wie
          ballistics.millerStability (damit SD korrekt mit Masse/Drall/Sg
