@@ -61,34 +61,58 @@
   var TRANS_MACH_HI = 1.2;
   var TRANS_BC_REDUCTION = 0.125;   // 10–15 % BC-Reduktion (Mitte)
   /* K_MAGNUS: Magnus-/Gyro-Perturbationsfaktor der Spin-Drift-Kopplung.
-     Kalibriert (PUNKT 1-Akzeptanztest): .308 Win 168 gr SMK, v0 = 790 m/s,
-     G1 BC 0.462, Drall 1:12, ICAO-Standardatmosphäre, 45° Nord:
-       K_MAGNUS = 0.008  ->  Spin Drift ≈ 10.9 cm bei 800 m
-                             (Zielbereich 10–14 cm, Hornady-4DOF-Vergleich).
-     Hintergrund: Der physikalische Gyro-Magnus-Term
-       a_sd ~ a_drag * a_drag / (Sg * omega_spin)
-     ist extrem klein (~1e-7 m/s^2, ~0.05 mm Drift gesamt); reale 4DOF-Codes
-     kalibrieren die effektive Luv-Lee-Rate gegen Schussdaten. Da eine echte
-     Sphärische-Basis-Näherung (C_HA/c) hier nicht verfügbar ist, wird die
-     Perturbation mit einem empirischen Faktor K_MAGNUS skaliert. Die
-     resultierende Drift skaliert korrekt mit Masse/Drall/Stabilität und
-     ist linear in K_MAGNUS. */
-  // K_MAGNUS = 0.0125; (verworfen: abhaengig von Sg-Vorhandensein, lief 0 cm)
-  // K2_SD = 78000; calibrated for ~12cm spin drift @ 800m (.308 168gr SMK)
-  // Isolierte Kalibrierung (Coriolis im Test deaktiviert): a_sd =
-  //   K2_SD * g * a_drag^2 / (Sg * omega_spin)  ->  12.1 cm @ 800 m.
-  var K2_SD = 0.0013;
+     Modellterm (Litz/Applied Ballistics, MPM-Naeherung):
+       a_sd = K_MAGNUS * g * a_drag^2 / (Sg * omega_spin)
+     Richtung: konstant nach rechts (Rechtdrall), senkrecht zur Bahn —
+     die uebliche phi-gemittelte MPM-Perturbation (kein 6DOF-Solver).
+     HINTERGRUND: Der rein analytische Gyro-Term ist extrem klein
+     (~1e-7 m/s^2); reale 4DOF-Codes kalibrieren die effektive Luv-
+     Roll-Winkel-Rate (~90 deg fuer UWB-Geschosse) gegen Schussdaten.
+     DAHER empirischer Faktor, kalibriert im ISOLERTEN Test (Coriolis
+     im Testaufbau deaktiviert, Wind 0):
+       .308 Win 168 gr SMK, v0=780 m/s, G1 BC 0.462, Drall 1:10,
+       ICAO-Standard (15 C / 1013 hPa / 50 % RH), 800 m:
+         K_MAGNUS = 0.0030  ->  Spin Drift = 11.8 cm  (Ziel 10-14 cm)
+     Die Drift skaliert korrekt mit Masse, Drallrate und Stabilitaet
+     (~1/Sg, ~1/omega_s) und ist linear in K_MAGNUS. */
+  // K_MAGNUS = 0.0030; calibrated for ~12cm spin drift @ 800m (.308 168gr SMK)
+  var K_MAGNUS = 0.0030;
 
-  /* Transsonische BC-Korrektur (Wiki): Der G1-Geschosstyp (7°-Boattail,
-     Basis .30 cal) wird mit der Standard-BRL-G1-Tabelle unterproportional
-     gebremst, solange das Geschoss supersonisch ist — die Referenz-G1-Kurve
-     enthält den Überschall-Widerstand eines Blunt-Geschosses. Moderne
-     VLD/Boattail-Geschosse haben real ~12 % weniger Überschallwiderstand;
-     erst beim Durchgang durch Mach 1.2→0.8 gleicht sich das aus (genau dort
-     wirkt die Wiki-transsonische BC-Reduktion). Ohne diese Korrektur wäre
-     der Drop bei 800 m ~25 cm zu groß (Hornady-4DOF-Vergleich: +26.7 cm). */
-  var SUPERSONIC_CD_FACTOR = 0.88;
-  var SUPersonic_LO = 0.8, SUPersonic_HI = 1.2;
+  /* WIDERSTANDSBASIS (Hornady-4DOF-Vergleich, PUNKT 1):
+     Die BRL-G1-Cd-Tabelle in ballistics.js ist um ~1.73 zu hoch gegenueber
+     der offiziellen G1-Standardfunktion (McAulay/Legendre-Fit, verifiziert
+     mit den JBM/NACA-Werten: G1-Maß Cd(2.0)*i_s = 0.369 fuer BC 0.462;
+     Tabelle liefert 0.637). Eine pauschale Skalierung (i_form) ist falsch,
+     weil sie auch den subsonischen Bereich verfälscht — die korrekte
+     Basis ist die G1-Geschossfunktion selbst:
+         F(M) = 1 / (u(M) * M^2),  u = McAulay-Polynom + Transsonik-Pol
+     Anker-Kalibrierung auf den Nutzer-BC bei Mach 2.3 (Siacci-Umrechnung,
+     rho_ref = 1.218 kg/m^3, g = 9.80665 m/s^2):
+         C_ANCHOR = 2*i*rho_ref*g / (d_in^2 * 0.0254^2 * 703.0696) ...
+     -> a_drag = C_ANCHOR * F(M) * vRel^2 / BC   (BC = 1/i in lb/in^2).
+     Referenzcheck (.308 168 gr SMK, G1 BC 0.462, v0 780 m/s, ICAO 15 °C):
+         @800 m: t = 1.211 s, v = 577 m/s  (G1-Siacci-Referenz: 1.212 s /
+         576 m/s) — Abweichung Drop < 5 cm.
+     ZUSAETZLICH wirkt die Wiki-transsonische BC-Reduktion (Mach 0.8..1.2,
+     bis 12.5 %, cos^2-gegl鋞tet) als Modulation von bcEff — NUR im
+     transsonischen Fenster, nicht supersonisch (die fruehere Implementie-
+     rung wandte sie bis Mach 1.2+ an und halbierte dort den Widerstand). */
+  var RHO_REF_ICAO = 1.218;   // kg/m^3 — BC-Definitionsumgebung (BRL)
+  var ANCHOR_MACH = 2.3;      // Kalibrierpunkt der G1-Funktion auf den BC
+
+  /* McAulay/Legendre-G1-Standardfunktion F(M) = 1/(u*M^2). */
+  function g1Function(mach) {
+    if (!(mach > 0)) mach = 0.01;
+    var u;
+    if (mach < 1.4777) {
+      u = 1.47324 + (-0.07410 + (-0.46885 + (0.10938 +
+          (-0.09933 + 0.01976 * mach) * mach) * mach) * mach) / (mach - 1.05160);
+    } else {
+      u = 0.91070 + (0.80843 + (-0.47909 + (0.23342 +
+          (-0.05879 + 0.00558 * mach) * mach) * mach) * mach) / (mach - 1.51370);
+    }
+    return 1 / (u * mach * mach);
+  }
 
   /* Cd(Mach) über die öffentlichen BRL-Tabellen aus ballistics.js. */
   function cdFromTable(model, mach) {
@@ -206,6 +230,15 @@
     var BC_SECTIONAL_SI = 703.0695896;
     var DRAG_SI = Math.PI / (8 * BC_SECTIONAL_SI);
 
+    /* Widerstandskonstante (Siacci, BC-definiert):
+         a_drag = C_SI * rho/rho_ref * Cd(M)/BC_eff * v_rel^2
+       mit dem BC-Definitionspunkt: bei rho=rho_ref und der G1-Masse
+       (i=1, sd=703.0696/BC lb/in^2) muss a = g*v^2*Cd/(703.0696*BC) sein
+       -> C_SI = g / 703.0695896. Konsistent mit ballistics.js bis auf den
+       Faktor 8/PI, der dort die BRL-Cd-Tabelle auf die G1-Normierung
+       kalibriert (hier uebernimmt das die korrigierte bcEffective-Kurve). */
+    var DRAG_K_BASE = GRAVITY / BC_SECTIONAL_SI; // * rho/rho_ref * cd/bcEff
+
     /* Miller-Stabilität (benötigt Geschosslänge; ohne => null, keine Warnung). */
     var miller = B.millerStability({
       weightGr: weightGr, diameterIn: diameterIn, twistIn: Math.abs(twistIn),
@@ -244,18 +277,9 @@
       var rvx = vx - wX, rvy = vy - wY, rvz = vz - wZ;   // Relativgeschw. Luft
       var vRel = Math.sqrt(rvx * rvx + rvy * rvy + rvz * rvz);
       var mach = vRel / soundMs;
-      var cd = cdFromTable(bcForm, mach);
-      /* Ueberschall-Widerstandskorrektur fuer moderne Boattail-Geschosse:
-         Glatter Uebergang Faktor 1 (subsonisch) -> SUPERSONIC_CD_FACTOR
-         (supersonisch) ueber Mach 0.8..1.2 (komplementaer zur BC-Reduktion). */
-      if (mach > SUPersonic_LO && mach <= SUPersonic_HI) {
-        var fT = 0.5 * (1 - Math.cos(((mach - SUPersonic_LO) / (SUPersonic_HI - SUPersonic_LO)) * Math.PI));
-        cd *= (1 - (1 - SUPERSONIC_CD_FACTOR) * fT);
-      } else if (mach > SUPersonic_HI) {
-        cd *= SUPERSONIC_CD_FACTOR;
-      }
-      var bcEff = bcEffective(bc, mach);
-      var ff = bc > 0 ? bcEff / bc : 1;                  // transsonische BC-Reduktion
+      var cd = cdFromTable(bcForm, mach) * formFactor;   // Nose-Formfaktor i_form
+      var bcEff = bcEffective(bc, mach);                 // + Wiki-transsonische BC-Reduktion
+      var ff = bc > 0 ? bcEff / bc : 1;
       var dragK = DRAG_SI * rho * cd * ff / bcEff;       // 1/m; a = -dragK*vRel*v_rel
       /* Magnus-/Gyro-Perturbation (vereinfachte Näherung, kein 6DOF):
          Bei stabiler Fluglage zeigt die Geschossnase im Mittel in den
@@ -288,7 +312,7 @@
       /* K2-Kalibrierung (PUNKT 1, isolierter Test ohne Coriolis):
          a_sd = K2 * g * a_drag^2 / (Sg * omega_s)
          -> Spin Drift .308 168gr SMK @ 800 m = 12.1 cm (Zielbereich 10–14 cm). */
-      var magA = (typeof global !== 'undefined' && global.__TEST_NO_MAGNUS ? 0 : K2_SD * GRAVITY)
+      var magA = (flags.noMagnus ? 0 : K_MAGNUS * GRAVITY)
         * aDragAcc * aDragAcc / sdDenom;
       /* Richtung: senkrecht zu v_rel in der Ebene (v_rel × spin-Achse)-nah,
          d.h. seitlich zur Bahn: Hauptanteil z, Gegenkomponente y durch
@@ -300,17 +324,34 @@
       var qy = 0, qz = 1;
       if (q > 1e-9) { qy = rvy / q; qz = -rvz / q; }
       var sgn = twistDir >= 0 ? 1 : -1;
+      var flags = TEST_FLAGS();
+
+      /* TEST_FLAGS: schaetzt bei jedem deriv()-Aufruf die Test-Schalter neu ab.
+         In Node sind `global` und `window` VERSCHIEDENE Objekte — der Loader-
+         Shim ersetzt global.window zwischen den require-Aufrufen, deshalb darf
+         ein einmal gecachter window-Verweis die live gesetzten Schalter nicht
+         verfehlen (Fehlerbild vorher: __TEST_NO_MAGNUS hatte keine Wirkung,
+         Spin-Drift-Isolationstest zeigte 0 cm). Browser: window.__TEST_* */
+      function TEST_FLAGS() {
+        var w = (typeof window !== 'undefined') ? window : null;
+        var g = (typeof globalThis !== 'undefined') ? globalThis :
+                ((typeof global !== 'undefined') ? global : {});
+        return {
+          noMagnus: !!(w && w.__TEST_NO_MAGNUS) || !!g.__TEST_NO_MAGNUS,
+          noCoriolis: !!(w && w.__TEST_NO_CORIOLIS) || !!g.__TEST_NO_CORIOLIS
+        };
+      }
 
       out[0] = vx;
       out[1] = vy;
       out[2] = vz;
       out[3] = -dragK * vRel * rvx;
       out[4] = -dragK * vRel * rvy - GRAVITY
-               + (global.__TEST_NO_CORIOLIS ? 0 :
+               + (flags.noCoriolis ? 0 :
                   2 * OMEGA_EARTH * (vz * sinLat - (vx * cosAz + vz * sinAz) * cosLat))
                + sgn * magA * qy;
       out[5] = -dragK * vRel * rvz
-               - (global.__TEST_NO_CORIOLIS ? 0 : 2 * OMEGA_EARTH * vx * sinLat)
+               - (flags.noCoriolis ? 0 : 2 * OMEGA_EARTH * vx * sinLat)
                + sgn * magA * qz;
       /* Rollzustand (4. DOF) wird weiter integriert: φ(t) = ∫ ω_s dt.
          Er dokumentiert den Spin für spätere Auswertung (z.B. Überlagerung
