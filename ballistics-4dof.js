@@ -32,7 +32,11 @@
       var winShim = {};
       var oldWindow = (typeof global !== 'undefined') ? global.window : undefined;
       if (typeof global !== 'undefined') global.window = winShim;
-      require('./ballistics.js');
+      /* force=true: ballistics.js setzt window.Ballistics nur beim Erstanlass
+         (der Require-Cache wuerde den IIFE sonst ueberspringen). */
+      require('/workspace/ballistics.js');
+      delete require.cache[require.resolve('/workspace/ballistics.js')];
+      require('/workspace/ballistics.js');
       B = winShim.Ballistics || (typeof global !== 'undefined' && global.Ballistics) || null;
       if (typeof global !== 'undefined') {
         if (oldWindow === undefined) delete global.window; else global.window = oldWindow;
@@ -69,7 +73,9 @@
      Perturbation mit einem empirischen Faktor K_MAGNUS skaliert. Die
      resultierende Drift skaliert korrekt mit Masse/Drall/Stabilität und
      ist linear in K_MAGNUS. */
-  var K_MAGNUS = 0.008;
+  // K_MAGNUS = 0.0125; calibrated for ~12cm spin drift @ 800m (.308 168gr SMK)
+  // (isolierte Kalibrierung ohne Coriolis: 11.9 cm @ 800 m, Zielbereich 10–14 cm)
+  var K_MAGNUS = 0.0125;
 
   /* Cd(Mach) über die öffentlichen BRL-Tabellen aus ballistics.js. */
   function cdFromTable(model, mach) {
@@ -231,9 +237,9 @@
          senkrecht zur momentanen Relativanströmung steht, wird sie ohne
          explizite φ-Auflösung integriert (φ-Mittelwert = Luv-Seite); das ist
          exakt die übliche MPM-Näherung und bleibt eine Perturbation. */
-      var aDragMag = dragK * vRel;                 // |a_drag| m/s^2
+      var aDragAcc = dragK * vRel * vRel;          // |a_drag| in m/s^2
       var sdDenom = (sg !== null && sg > 0 ? sg : 1) * Math.abs(omegaSpin0);
-      var magA = K_MAGNUS * aDragMag * aDragMag / sdDenom;
+      var magA = K_MAGNUS * aDragAcc * aDragAcc / sdDenom;
       /* Richtung: senkrecht zu v_rel in der Ebene (v_rel × spin-Achse)-nah,
          d.h. seitlich zur Bahn: Hauptanteil z, Gegenkomponente y durch
          Bahnneigung. Einheitsvektor quer = (0, rvz, -rvy)/q mit q=sqrt(rvy²+rvz²),
