@@ -1,7 +1,7 @@
 /* ============================================================================
    sw.js — Service Worker der Sniper-Ballistik-PWA
    ----------------------------------------------------------------------------
-   Cache-Version: sniper-v0.134  (Stand: 2026-11-28, App v1.1.0)
+   Cache-Version: sniper-v0.136  (Stand: 2026-12-05, App v1.2.0)
    Strategie:
      - Navigation (HTML):  Network-first, Offline-Fallback auf gecachtes index.html
      - sw.js selbst:       Network-first, damit die Versions-Karte frisch liest
@@ -10,26 +10,35 @@
    Install ist fehlertolerant: einzelne fehlende Assets (z. B. Icons) verhindern
    nicht die Offline-Fähigkeit der Kern-App.
    WORKFLOW BEI UPDATES: CACHE_VERSION hochzählen -> pushen -> Seite neu laden.
+
+   Änderung v0.135 (App v1.2.0):
+     - ballistics-4dof.js in den Precache aufgenommen (4DOF-Engine v2.1.0,
+       wird ab index.html v1.2.0 an Position 2 der Skriptkette geladen)
+     - ux-advanced.js / ux-windage.js / ux-reticle.js ergänzt: wurden von
+       index.html geladen, fehlten aber im Precache (Offline-Lücke)
+     - ballistics.js: echte BRL/JBM-Cd-Tabellen + cd(form,mach) für die 4DOF-Engine
    ========================================================================== */
 'use strict';
 
-var CACHE_VERSION = 'sniper-v20';
+var CACHE_VERSION = 'sniper-v0.135';
 var CACHE_NAME = 'sniper-' + CACHE_VERSION;
 
 /* Alle App-Assets relativ zum SW-Scope (funktioniert auf GitHub Pages
-   unter /Ballistic-v2/ ebenso wie auf localhost oder eigener Domain). */
+   unter /Ballistic-v2/ ebenso wie auf localhost oder eigener Domain).
+   Reihenfolge spiegelt die Ladekette aus index.html:
+   Engine -> 4DOF -> DB -> App -> UX. */
 var PRECACHE_ASSETS = [
   './',
   './index.html',
   './style.css',
   './ballistics.js',
+  './ballistics-4dof.js',
   './ammo-db-long.js',
   './ammo-db-short.js',
   './app.js',
   './ux-advanced.js',
   './ux-windage.js',
   './ux-reticle.js',
-  './ux-bluetooth.js',
   './manifest.json',
   './sw.js',
   './icon-192.png',

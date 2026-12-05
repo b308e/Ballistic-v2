@@ -1,14 +1,25 @@
 /* ============================================================================
-   UX-ERWEITERUNG v1.1.0 — wird NACH dem bestehenden app.js-Code angehängt.
+   UX-ERWEITERUNG v2.0.0 — wird NACH app.js geladen.
    ----------------------------------------------------------------------------
-   Enthält:
-     A) Windrichtung als interaktiver Kompass-Ring (Drag, Tastatur, Quick-Keys)
-     B) Drop-Kurve als Canvas-Chart (A/B + Hersteller-Referenzen, bis 4 Spuren)
-     C) Sensor-Overlay: Live-Kompass & Neigungsmesser, Messdauer 2–10 s
-     D) Einstellungen: Messdauer-Regler + App-Versions-Karte
-   Kopplung nur über DOM (data-field Events + MutationObserver). Keine Änderung
-   an bestehender Logik, keine globalen Abhängigkeiten außer window.Ballistics
-   (optional, nur für Versionsanzeige) und den DB-Versions-Globals.
+   A) Windrichtung als interaktiver Kompass-Ring (Drag, Tastatur, Quick-Keys)
+   B) Drop-Kurve als Canvas-Chart (A/B + Hersteller-Referenzen, bis 4 Spuren)
+   C) Sensor-Overlay: Live-Kompass & Neigungsmesser, Messdauer 2–10 s
+   D) Einstellungen: Messdauer-Regler + App-Versions-Karte
+
+   DATENQUELLE (neu in v2.0.0):
+   Die Drop-Kurve liest window.SniperData (von app.js v2.1 bereitgestellt).
+   Kein DOM-Parsing der Ergebnistabellen mehr. Vorteile:
+     - Rohe metrische Werte, keine Rundungs-/Einheiten-Verwechslung
+     - Eindeutige Zuordnung berechnet vs. Referenz (auch wenn keine Rechnung moeglich ist)
+     - Unabhaengig von Spaltenposition und Effekt-Spalten
+
+   VORZEICHEN-KONVENTION (wie die 4DOF-Engine):
+     dropCm positiv = Treffpunkt UNTER der Visierlinie (tief).
+     Die Kurve zeichnet tief nach UNTEN (y-Achse waechst nach unten).
+     Hersteller-Tabellen nutzen ueblich negativ = tief; ihre Orientierung wird
+     deterministisch aus dem Wert der groessten Distanz bestimmt und normalisiert.
+
+   Benoetigt: app.js v2.1 (window.SniperData). Ohne SniperData -> Hinweis im Chart.
    ========================================================================== */
 (function () {
   'use strict';
@@ -16,42 +27,39 @@
   window.__sniperUxMounted = true;
 
   var UX_KEY = 'sniperUx.v1';
-  var TILT_ZERO_KEY = 'sniperTiltZero'; /* Legacy-Key: dient nur der Migration */
+  var TILT_ZERO_KEY = 'sniperTiltZero';   // Legacy-Key, nur fuer Migration
   var prefs = { sensorSecs: 5, tiltZero: 0 };
+
+  function savePrefs() { try { localStorage.setItem(UX_KEY, JSON.stringify(prefs)); } catch (e) {} }
+
   try {
     var raw = localStorage.getItem(UX_KEY);
-    if (raw) {
-      var p = JSON.parse(raw);
-      if (p && p.sensorSecs >= 2 && p.sensorSecs <= 10) prefs.sensorSecs = p.sensorSecs;
-      /* Tilt-Nullung (Kalibrierungs-Offset in Grad). Zahl oder numerischer
-         String akzeptiert; bestehende Keys bleiben erhalten (wird nie geloescht). */
-      if (p) {
-        var tz = parseFloat(String(p.tiltZero).replace(',', '.'));
-        if (isFinite(tz)) prefs.tiltZero = Math.max(-60, Math.min(60, tz));
-      }
+    var parsed = null;
+    if (raw) { try { parsed = JSON.parse(raw); } catch (e) { parsed = null; } }
+    if (parsed) {
+      if (parsed.sensorSecs >= 2 && parsed.sensorSecs <= 10) prefs.sensorSecs = parsed.sensorSecs;
+      var tz = parseFloat(String(parsed.tiltZero).replace(',', '.'));
+      if (isFinite(tz)) prefs.tiltZero = Math.max(-60, Math.min(60, tz));
     }
-    /* Migration/Fallback: falls eine fruehere Version die Nullung unter dem
-       Einzel-Key 'sniperTiltZero' gespeichert hat und sniperUx.v1 noch keinen
-       tiltZero enthielt -> Wert uebernehmen und in sniperUx.v1 persistieren. */
-    if (!raw || !isFinite(parseFloat(String((JSON.parse(raw) || {}).tiltZero)))) {
+    // Migration aus dem Einzel-Key, falls sniperUx.v1 noch keine Nullung enthaelt.
+    if (!parsed || !isFinite(parseFloat(String(parsed.tiltZero)))) {
       var legacy = parseFloat(String(localStorage.getItem(TILT_ZERO_KEY) || '').replace(',', '.'));
       if (isFinite(legacy)) { prefs.tiltZero = Math.max(-60, Math.min(60, legacy)); savePrefs(); }
     }
   } catch (e) {}
-  function savePrefs() { try { localStorage.setItem(UX_KEY, JSON.stringify(prefs)); } catch (e) {} }
 
-  var DE = (document.documentElement.lang || 'de').toLowerCase().indexOf('de') === 0;
-  function L(de, en) { return DE ? de : en; }
+  /* Sprache dynamisch (nicht nur beim Laden), damit Sprachwechsel wirkt. */
+  function DE() { return (document.documentElement.lang || 'de').toLowerCase().indexOf('de') === 0; }
+  function L(de, en) { return DE() ? de : en; }
 
   function appVersion() {
     var m = document.querySelector('meta[name="app-version"]');
-    return m && m.content ? m.content : '1.1.0';
+    return m && m.content ? m.content : '2.0.0';
   }
 
   function toast(msg) {
     var root = document.getElementById('toast-root');
     if (!root) {
-      /* Fallback: app.js hat noch nicht gerendert / DOM-Recycling – Root selbst anlegen */
       root = document.createElement('div');
       root.id = 'toast-root';
       root.setAttribute('aria-live', 'polite');
@@ -69,16 +77,6 @@
     return v || fallback;
   }
 
-  function parseCell(td) {
-    if (!td) return null;
-    var node = td.childNodes[0];
-    var txt = (node && node.nodeType === 3 ? node.textContent : td.textContent) || '';
-    txt = txt.replace(',', '.').replace(/[^0-9.+\-]/g, '');
-    if (!txt || txt === '-' || txt === '.') return null;
-    var n = parseFloat(txt);
-    return isFinite(n) ? n : null;
-  }
-
   function fireField(input, value) {
     input.value = String(value);
     input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -89,11 +87,12 @@
     var fields = scope.querySelectorAll('[data-field]');
     for (var i = 0; i < fields.length; i++) {
       var lab = fields[i].closest('.field');
-      var txt = lab ? lab.textContent : '';
-      if (re.test(txt)) return fields[i];
+      if (lab && re.test(lab.textContent)) return fields[i];
     }
     return null;
   }
+
+  function isImp() { return !!(window.SniperData && window.SniperData.units === 'imperial'); }
 
   /* ==========================================================================
      A) WIND-KOMPASS-RING
@@ -120,9 +119,7 @@
     s += '<line class="dial-arrow" x1="60" y1="16" x2="60" y2="40"/>';
     s += '<path class="dial-arrow-head" d="M60 46 L55.5 37 L64.5 37 Z"/>';
     s += '<circle class="dial-handle" cx="60" cy="10" r="6.5"/>';
-    s += '</g>';
-    s += '<circle class="dial-hub" cx="60" cy="60" r="5"/>';
-    s += '</svg>';
+    s += '</g><circle class="dial-hub" cx="60" cy="60" r="5"/></svg>';
     return s;
   }
 
@@ -177,15 +174,8 @@
     }
   }
 
-  /* Universelle Koordinaten: pointer events → clientX/Y; ältere iOS-Versionen
-     ohne Pointer-Support → Touch-Fallback. getBoundingClientRect() liegt bereits
-     im Client-Viewport (berücksichtigt Scroll-Position und Zoom), die Division
-     durch rect.width (nicht CSS-Pixel-Annahme) macht die Berechnung robust
-     gegen Page-Zoom / Browser-Zoom. */
   function eventPoint(ev) {
-    if (typeof ev.clientX === 'number' && typeof ev.clientY === 'number') {
-      return { x: ev.clientX, y: ev.clientY };
-    }
+    if (typeof ev.clientX === 'number' && typeof ev.clientY === 'number') return { x: ev.clientX, y: ev.clientY };
     var t = (ev.touches && ev.touches[0]) || (ev.changedTouches && ev.changedTouches[0]);
     return t ? { x: t.clientX, y: t.clientY } : null;
   }
@@ -197,7 +187,7 @@
     if (!r.width || !r.height) return null;
     var dx = p.x - (r.left + r.width / 2);
     var dy = p.y - (r.top + r.height / 2);
-    if (dx === 0 && dy === 0) return null; // exakt im Zentrum: kein gültiger Winkel
+    if (dx === 0 && dy === 0) return null;
     var deg = Math.atan2(dy, dx) * 180 / Math.PI + 90;
     return ((Math.round(deg) % 360) + 360) % 360;
   }
@@ -205,37 +195,28 @@
   function bindDialDrag(dial) {
     if (!dial || dial.dataset.uxDragBound) return;
     dial.dataset.uxDragBound = '1';
-
-    /* Explizites touch-action: none auch inline – falls externes CSS fehlt oder
-       überschrieben wird, würde der Browser sonst beim Touch-Drag scrollen. */
     dial.style.touchAction = 'none';
     dial.style.webkitUserSelect = 'none';
-
     var active = false;
 
     function setAngle(ev) {
       var deg = angleFromEvent(ev, dial);
       if (deg !== null) syncDial(deg);
     }
-
     function onDown(ev) {
-      if (active) return;                 // Mehrfinger-Touch ignorieren
+      if (active) return;
       if (ev.pointerType === 'mouse' && ev.button !== 0) return;
       active = true;
-      /* Capture-Phase + preventDefault: verhindert, dass der native
-         Scroll-/Gesten-Handler dem Custom-Drag zuvorkommt. */
       if (ev.cancelable) ev.preventDefault();
       dial.classList.add('dragging');
       try { dial.setPointerCapture(ev.pointerId); } catch (e) {}
       setAngle(ev);
     }
-
     function onMove(ev) {
       if (!active) return;
       if (ev.cancelable) ev.preventDefault();
       setAngle(ev);
     }
-
     function onUp(ev) {
       if (!active) return;
       active = false;
@@ -255,8 +236,6 @@
       dial.addEventListener('pointercancel', onUp);
       dial.addEventListener('lostpointercapture', onUp);
     } else {
-      /* Fallback für Geräte ohne PointerEvents (älteres iOS Safari):
-         Touch + Maus parallel, Duplikate über preventDefault unterdrückt. */
       dial.addEventListener('touchstart', onDown, { passive: false });
       dial.addEventListener('touchmove', onMove, { passive: false });
       dial.addEventListener('touchend', onUp);
@@ -267,8 +246,6 @@
     }
   }
 
-  /* Delegation auf document (Capture): funktioniert auch nach Re-Render /
-     DOM-Recycling, da keine Listener an entfernten Knoten hängen. */
   document.addEventListener('pointerdown', function (ev) {
     var dial = ev.target.closest && ev.target.closest('.wind-dial');
     if (dial) bindDialDrag(dial);
@@ -300,54 +277,79 @@
   });
 
   /* ==========================================================================
-     B) DROP-KURVE (Canvas)
+     B) DROP-KURVE (Canvas) — Daten aus window.SniperData
      ======================================================================== */
   var chartState = { maxD: 0, unit: 'cm', grid: true, zero: true, refs: true, off: {} };
   var chartCanvas = null, chartRO = null;
 
-  function collectSeries() {
-    var out = [];
-    var cards = document.querySelectorAll('.result-card');
-    var palette = [
-      { key: 'A', color: cssVar('--amber', '#f5a524'), dash: [] },
-      { key: 'B', color: cssVar('--green', '#38d39f'), dash: [7, 4] },
-      { key: 'A·DB', color: cssVar('--blue', '#58a6ff'), dash: [2, 4] },
-      { key: 'B·DB', color: cssVar('--magenta', '#e879f9'), dash: [10, 4, 2, 4] }
-    ];
-    for (var i = 0; i < cards.length && i < 2; i++) {
-      var tables = cards[i].querySelectorAll('.table-block .data-table');
-      var nameEl = cards[i].querySelector('.result-head h3');
-      var name = nameEl ? nameEl.textContent.trim() : ('#' + (i + 1));
-      if (tables[0]) {
-        var pts = readTable(tables[0]);
-        if (pts.length) out.push({ id: palette[i].key, label: palette[i].key + ' · ' + name, color: palette[i].color, dash: palette[i].dash, pts: pts, ref: false });
-      }
-      if (tables[1]) {
-        var rp = readTable(tables[1]);
-        if (rp.length) out.push({ id: palette[i + 2].key, label: palette[i + 2].key + ' · ' + L('Hersteller', 'Manufacturer'), color: palette[i + 2].color, dash: palette[i + 2].dash, pts: rp, ref: true });
-      }
-    }
-    return out;
-  }
+  var PALETTE = [
+    { key: 'A', color: '--amber', fb: '#f5a524', dash: [] },
+    { key: 'B', color: '--green', fb: '#38d39f', dash: [7, 4] },
+    { key: 'A·DB', color: '--blue', fb: '#58a6ff', dash: [2, 4] },
+    { key: 'B·DB', color: '--magenta', fb: '#e879f9', dash: [10, 4, 2, 4] }
+  ];
 
-  function readTable(table) {
+  /* Berechnete Spur: rohe Zeilen aus der Engine (positiv = tief). */
+  function calcPoints(calcOut) {
+    if (!calcOut || !Array.isArray(calcOut.rows)) return [];
     var pts = [];
-    var rows = table.querySelectorAll('tbody tr');
-    for (var i = 0; i < rows.length; i++) {
-      var td = rows[i].children;
-      var d = parseCell(td[0]);
-      var drop = parseCell(td[3]);
-      if (d !== null && drop !== null) pts.push({ d: d, y: drop });
+    for (var i = 0; i < calcOut.rows.length; i++) {
+      var r = calcOut.rows[i];
+      if (r.unreachable) continue;
+      if (typeof r.dropCm !== 'number' || !isFinite(r.dropCm)) continue;
+      pts.push({ d: r.d, y: r.dropCm });
     }
     pts.sort(function (a, b) { return a.d - b.d; });
     return pts;
   }
 
+  /* Hersteller-Spur: Orientierung deterministisch normalisieren.
+    _ueblich ist negativ = tief; die Engine nutzt positiv = tief.
+     Entscheidung aus dem Wert der groessten Distanz (dort ist der Fall am groessten). */
+  function refPoints(calcOut) {
+    if (!calcOut || !calcOut.sel || !calcOut.sel.entry) return [];
+    var dc = calcOut.sel.entry.dropCm;
+    if (!dc || !Array.isArray(dc.distances) || !Array.isArray(dc.values)) return [];
+    var pts = [];
+    for (var i = 0; i < dc.distances.length; i++) {
+      var d = dc.distances[i], v = dc.values[i];
+      if (typeof d !== 'number' || typeof v !== 'number' || !isFinite(v)) continue;
+      pts.push({ d: d, y: v });
+    }
+    pts.sort(function (a, b) { return a.d - b.d; });
+    if (!pts.length) return [];
+    var flip = pts[pts.length - 1].y < 0;
+    if (flip) pts = pts.map(function (p) { return { d: p.d, y: -p.y }; });
+    return pts;
+  }
+
+  function collectSeries() {
+    var d = window.SniperData;
+    if (!d) return [];
+    var out = [];
+    [['A', d.A, 0], ['B', d.B, 1]].forEach(function (pair) {
+      var key = pair[0], co = pair[1], idx = pair[2];
+      if (!co || !co.sel) return;
+      var name = co.sel.caliber + ' · ' + co.sel.entry.n;
+      var cp = calcPoints(co);
+      if (cp.length) {
+        out.push({ id: PALETTE[idx].key, label: key + ' · ' + name,
+          color: cssVar(PALETTE[idx].color, PALETTE[idx].fb), dash: PALETTE[idx].dash, pts: cp, ref: false });
+      }
+      var rp = refPoints(co);
+      if (rp.length) {
+        var pi = idx + 2;
+        out.push({ id: PALETTE[pi].key, label: PALETTE[pi].key + ' · ' + L('Hersteller', 'Manufacturer'),
+          color: cssVar(PALETTE[pi].color, PALETTE[pi].fb), dash: PALETTE[pi].dash, pts: rp, ref: true });
+      }
+    });
+    return out;
+  }
+
   function mountChart() {
     if (document.getElementById('ux-drop-chart')) return;
-    var grid = document.querySelector('.results-grid');
-    var host = grid ? grid.parentElement : document.querySelector('.results');
-    if (!host || !document.querySelector('.result-card')) return;
+    var results = document.getElementById('results');
+    if (!results || !document.querySelector('.result-card')) return;
 
     var card = document.createElement('div');
     card.className = 'card chart-card';
@@ -358,20 +360,24 @@
       '<div class="chart-controls">' +
         '<span class="control-label">' + L('Distanz', 'Range') + '</span>' +
         '<select class="input" id="ux-maxd">' +
-          '<option value="0">' + L('Auto', 'Auto') + '</option><option value="300">300 m</option><option value="500">500 m</option>' +
-          '<option value="800">800 m</option><option value="1000">1000 m</option><option value="1500">1500 m</option>' +
+          '<option value="0">' + L('Auto', 'Auto') + '</option><option value="300">300</option><option value="500">500</option>' +
+          '<option value="800">800</option><option value="1000">1000</option><option value="1500">1500</option>' +
         '</select>' +
         '<span class="control-label">' + L('Einheit', 'Unit') + '</span>' +
-        '<select class="input" id="ux-unit"><option value="cm">cm</option><option value="mil">mil</option><option value="m">m</option></select>' +
+        '<select class="input" id="ux-unit"><option value="cm">cm</option><option value="in">in</option>' +
+        '<option value="mil">mil</option><option value="m">m</option></select>' +
         '<button type="button" class="btn btn-small" id="ux-grid">' + L('Raster', 'Grid') + '</button>' +
         '<button type="button" class="btn btn-small" id="ux-zero">' + L('Nulllinie', 'Zero line') + '</button>' +
         '<button type="button" class="btn btn-small" id="ux-refs">' + L('DB-Referenz', 'DB reference') + '</button>' +
         '<button type="button" class="btn btn-small btn-primary" id="ux-export">PNG</button>' +
       '</div>' +
       '<div class="chart-wrap"><canvas class="drop-canvas" id="ux-canvas"></canvas>' +
-      '<div class="chart-tip" id="ux-tip"></div><div class="chart-empty" id="ux-empty" hidden></div></div>';
-    if (grid && grid.parentElement === host) grid.insertAdjacentElement('afterend', card);
-    else host.appendChild(card);
+      '<div class="chart-tip" id="ux-tip"></div><div class="chart-empty" id="ux-empty" hidden></div></div>' +
+      '<p class="hint">' + L('Konvention: positiv = Treffpunkt unter der Visierlinie, Kurve faellt nach unten. Hersteller-Werte werden auf dieselbe Konvention normalisiert.', 'Convention: positive = impact below line of sight, curve falls downward. Manufacturer values are normalized to the same convention.') + '</p>';
+
+    // Geschwister NACH #results: ueberlebt renderResults(), da nur dessen
+    // innerHTML ersetzt wird. Bei buildShell() mountet der Observer neu.
+    results.insertAdjacentElement('afterend', card);
 
     chartCanvas = card.querySelector('#ux-canvas');
     card.querySelector('#ux-maxd').value = String(chartState.maxD);
@@ -399,11 +405,15 @@
     if (r) r.classList.toggle('btn-primary', chartState.refs);
   }
 
+  /* Rohwerte sind metrisch (cm, m). Anzeige nach Wahl. */
   function convertY(dropCm, distM) {
     if (chartState.unit === 'm') return dropCm / 100;
+    if (chartState.unit === 'in') return dropCm / 2.54;
     if (chartState.unit === 'mil') return distM > 0 ? (dropCm * 10) / distM : 0;
     return dropCm;
   }
+  function dispX(dM) { return isImp() ? dM / 0.9144 : dM; }
+  function xUnit() { return isImp() ? 'yd' : 'm'; }
 
   function visibleSeries() {
     return collectSeries().filter(function (s) {
@@ -426,9 +436,15 @@
     var series = visibleSeries();
     var empty = document.getElementById('ux-empty');
     buildLegend();
+
     if (!series.length) {
       ctx.clearRect(0, 0, W, H);
-      if (empty) { empty.hidden = false; empty.textContent = L('Keine berechneten Werte – BC prüfen oder Laborierung wählen.', 'No computed values – check BC or select a load.'); }
+      if (empty) {
+        empty.hidden = false;
+        empty.textContent = window.SniperData
+          ? L('Keine berechneten Werte – BC/V0 prüfen oder Laborierung wählen.', 'No computed values – check BC/V0 or select a load.')
+          : L('app.js v2.1 erforderlich (window.SniperData fehlt).', 'app.js v2.1 required (window.SniperData missing).');
+      }
       return;
     }
     if (empty) empty.hidden = true;
@@ -451,10 +467,11 @@
     var padY = (yMax - yMin) * 0.12;
     yMin -= padY; yMax += padY;
 
-    var PL = 50, PR = 14, PT = 14, PB = 28;
+    var PL = 54, PR = 14, PT = 14, PB = 28;
     var iw = W - PL - PR, ih = H - PT - PB;
     function X(d) { return PL + (d / maxD) * iw; }
-    function Y(y) { return PT + ((yMax - y) / (yMax - yMin)) * ih; }
+    // positives drop (tief) nach UNTEN: y waechst mit Bildhoehe.
+    function Y(y) { return PT + ((y - yMin) / (yMax - yMin)) * ih; }
 
     var cLine = cssVar('--line-soft', '#1a2636');
     var cText = cssVar('--text-faint', '#64788e');
@@ -467,7 +484,7 @@
       var xStep = maxD <= 300 ? 50 : maxD <= 800 ? 100 : 200;
       for (var d = 0; d <= maxD; d += xStep) {
         ctx.beginPath(); ctx.moveTo(X(d), PT); ctx.lineTo(X(d), PT + ih); ctx.stroke();
-        ctx.textAlign = 'center'; ctx.fillText(d + '', X(d), H - 10);
+        ctx.textAlign = 'center'; ctx.fillText(Math.round(dispX(d)) + '', X(d), H - 10);
       }
       var yStep = niceStep((yMax - yMin) / 5);
       for (var y = Math.ceil(yMin / yStep) * yStep; y <= yMax; y += yStep) {
@@ -507,7 +524,7 @@
       });
     }
     ctx.textAlign = 'left'; ctx.fillStyle = cText;
-    ctx.fillText(L('Distanz (m)', 'Distance (m)'), PL, H - 10 + 0);
+    ctx.fillText(L('Distanz', 'Distance') + ' (' + xUnit() + ')', PL, H - 10);
   }
 
   function fmtY(y) {
@@ -532,8 +549,7 @@
   function buildLegend() {
     var leg = document.getElementById('ux-legend');
     if (!leg) return;
-    var all = collectSeries();
-    var html = all.map(function (s) {
+    var html = collectSeries().map(function (s) {
       var off = chartState.off[s.id] || (s.ref && !chartState.refs);
       return '<button type="button" class="legend-item' + (off ? ' off' : '') + '" data-series="' + s.id + '">' +
         '<span class="legend-dot" style="background:' + s.color + ';box-shadow:0 0 8px ' + s.color + '55"></span>' +
@@ -551,21 +567,23 @@
     var maxD = chartState.maxD;
     if (!maxD) series.forEach(function (s) { s.pts.forEach(function (p) { if (p.d > maxD) maxD = p.d; }); });
     maxD = Math.max(100, Math.ceil(maxD / 100) * 100);
-    var PL = 50, PR = 14;
+    var PL = 54, PR = 14;
     var frac = (ev.clientX - r.left - PL) / (r.width - PL - PR);
-    if (frac < 0 || frac > 1) { document.getElementById('ux-tip').classList.remove('show'); return; }
-    var d = Math.round(frac * maxD);
     var tip = document.getElementById('ux-tip');
+    if (frac < 0 || frac > 1) { if (tip) tip.classList.remove('show'); return; }
+    var d = Math.round(frac * maxD);
     var rows = series.map(function (s) {
       var p = nearestPoint(s.pts, d, maxD);
       if (!p) return '';
       return '<div class="tip-row"><span><i style="background:' + s.color + '"></i>' + s.id + '</span><b>' +
         fmtY(convertY(p.y, p.d)) + ' ' + chartState.unit + '</b></div>';
     }).join('');
-    tip.innerHTML = '<div class="tip-title">' + d + ' m</div>' + rows;
-    tip.style.left = Math.min(Math.max(ev.clientX - r.left, 70), r.width - 70) + 'px';
-    tip.style.top = (ev.clientY - r.top) + 'px';
-    tip.classList.add('show');
+    if (tip) {
+      tip.innerHTML = '<div class="tip-title">' + Math.round(dispX(d)) + ' ' + xUnit() + '</div>' + rows;
+      tip.style.left = Math.min(Math.max(ev.clientX - r.left, 70), r.width - 70) + 'px';
+      tip.style.top = (ev.clientY - r.top) + 'px';
+      tip.classList.add('show');
+    }
     drawChart(d);
   }
 
@@ -593,8 +611,8 @@
     }
   });
 
-    /* ==========================================================================
-     C) SENSOR-OVERLAY (Live-Kompass + Neigung, Messdauer 2–10 s) — FIXED
+  /* ==========================================================================
+     C) SENSOR-OVERLAY (Live-Kompass + Neigung, Messdauer 2–10 s)
      ======================================================================== */
   var sensor = null;
   var orientHandler = null;
@@ -628,8 +646,6 @@
     return /^(localhost|127\.0\.0\.1|\[::1\]|::1)$/.test(window.location.hostname);
   }
 
-  /* Overlay + manuellen Fallback sofort aufbauen – die Sensor-API wird erst
-     danach gestartet, damit ein Fehler darin das DOM nie "schlucken" kann. */
   function openSensor() {
     closeSensor();
 
@@ -677,7 +693,6 @@
       accuracy: null, left: prefs.sensorSecs, done: false, timer: null, gotEvent: false
     };
 
-    /* Tilt-Anzeige: Rohwert minus persistierter Nullung (prefs.tiltZero). */
     function relTilt() { return Math.max(-60, Math.min(60, sensor.tiltRaw - (prefs.tiltZero || 0))); }
     function renderTilt() {
       if (!sensor) return;
@@ -704,38 +719,28 @@
         return;
       }
       if (ev.target.id === 'ux-tilt-zero' || (ev.target.closest && ev.target.closest('#ux-tilt-zero'))) {
-        /* Nullung: aktueller Rohwinkel wird neuer Referenzpunkt
-           (zeroOffset = currentMeasuredAngle - 0). Persistiert in
-           prefs.tiltZero unter dem bestehenden Key sniperUx.v1. */
         var raw = isFinite(sensor.tiltRaw) ? sensor.tiltRaw : 0;
         prefs.tiltZero = Math.max(-60, Math.min(60, raw));
         savePrefs();
         sensor.tiltSamples = [];
-        renderTiltZero();
-        renderTilt();
+        renderTiltZero(); renderTilt();
         toast(L('Neigung genullt: ', 'Tilt zeroed at ') + prefs.tiltZero.toFixed(1) + '°');
         return;
       }
       if (ev.target.id === 'ux-sensor-apply') applySensor();
     });
-    renderTiltZero();
-    renderTilt();
+    renderTiltZero(); renderTilt();
 
     function onOrient(ev) {
       if (!sensor) return;
       sensor.gotEvent = true;
       var head = null;
-      
-      // iOS Safari Support
       if (typeof ev.webkitCompassHeading === 'number' && !isNaN(ev.webkitCompassHeading)) {
         head = ev.webkitCompassHeading;
         if (typeof ev.webkitCompassAccuracy === 'number') sensor.accuracy = ev.webkitCompassAccuracy;
-      } 
-      // Android / Standard API
-      else if (ev.absolute && typeof ev.alpha === 'number') {
+      } else if (ev.absolute && typeof ev.alpha === 'number') {
         head = (360 - ev.alpha) % 360;
       }
-
       if (head !== null) {
         sensor.heading = head;
         sensor.samples.push(head);
@@ -744,17 +749,11 @@
         var hb = document.getElementById('ux-head');
         if (hb) hb.textContent = Math.round(head) + '°';
       }
-
-      // Neigung berechnen: Rohwert getrennt halten, Anzeige/Übergabe immer
-      // relativ zur Nullung (prefs.tiltZero).
       var landscape = Math.abs(window.orientation || 0) === 90;
       var raw = landscape ? (ev.gamma || 0) : ((ev.beta || 0) - 90);
       sensor.tiltRaw = Math.max(-60, Math.min(60, raw));
-      var tilt = relTilt();
-      sensor.tiltSamples.push(tilt);
-
+      sensor.tiltSamples.push(relTilt());
       renderTilt();
-
       var sb = document.getElementById('ux-samples');
       if (sb) sb.textContent = sensor.samples.length + sensor.tiltSamples.length;
       updateQuality();
@@ -763,8 +762,6 @@
     function startListening() {
       orientHandler = onOrient;
       window.addEventListener('deviceorientation', orientHandler, true);
-      
-      // Countdown Timer
       sensor.timer = setInterval(function () {
         if (!sensor) return;
         sensor.left--;
@@ -772,13 +769,10 @@
         if (cn) cn.textContent = Math.max(0, sensor.left);
         var pr = document.getElementById('ux-prog');
         if (pr) pr.style.strokeDashoffset = String(150.8 * (sensor.left / prefs.sensorSecs));
-        
-        // Warnung wenn kein Signal kommt
         if (!sensor.gotEvent && sensor.left <= prefs.sensorSecs - 2) {
           var st = document.getElementById('ux-status');
           if (st) st.textContent = L('Kein Sensor-Signal – manuellen Wert eingeben.', 'No sensor signal – enter value manually.');
         }
-        
         if (sensor.left <= 0) {
           clearInterval(sensor.timer);
           sensor.done = true;
@@ -786,8 +780,6 @@
           if (st2) st2.textContent = L('Messung abgeschlossen.', 'Measurement complete.');
           var ap = document.getElementById('ux-sensor-apply');
           if (ap) ap.disabled = false;
-          
-          // Manuelles Feld vorausfüllen
           var man = document.getElementById('ux-manual');
           if (man && sensor.heading !== null && sensor.mode === 'compass') man.value = circularMean(sensor.samples).toFixed(1);
           if (man && sensor.mode === 'tilt') man.value = mean(sensor.tiltSamples).toFixed(1);
@@ -796,8 +788,6 @@
     }
 
     function manualFallback(msg) {
-      /* Sensor-API ausgefallen / verweigert / blockiert: Overlay bleibt offen,
-         manuelles Eingabefeld ist sofort aktiv und Apply ist freigegeben. */
       if (sensor && sensor.timer) { clearInterval(sensor.timer); sensor.timer = null; }
       if (!sensor) return;
       sensor.done = true;
@@ -808,55 +798,42 @@
       var ap = document.getElementById('ux-sensor-apply');
       if (ap) ap.disabled = false;
       var man = document.getElementById('ux-manual');
-      if (man) { man.focus(); }
+      if (man) man.focus();
       toast(msg);
     }
 
     function startSensors() {
-      try {
-        startListening();
-      } catch (err) {
+      try { startListening(); }
+      catch (err) {
         console.warn('Sensor start failed:', err);
         manualFallback(L('Sensorfehler – bitte manuell eingeben.', 'Sensor error – please enter manually.'));
       }
     }
 
-    /* 1) Insecure Origin (file:// oder HTTP): Sensoren sind browserseitig
-          gesperrt -> expliziter Toast "HTTPS oder localhost" statt stummem
-          Abbruch; Overlay bleibt mit sofort aktivem manuellem Fallback offen. */
     if (!secureOrigin()) {
-      var insecureMsg = L('Sensoren benötigen HTTPS oder localhost – Wert manuell eingeben.', 'Sensors require HTTPS or localhost – enter value manually.');
-      manualFallback(insecureMsg);
-      toast(L('Sensoren benötigen HTTPS oder localhost.', 'Sensors require HTTPS or localhost.'));
+      manualFallback(L('Sensoren benötigen HTTPS oder localhost – Wert manuell eingeben.', 'Sensors require HTTPS or localhost – enter value manually.'));
       return;
     }
 
-    /* 2) iOS 13+: requestPermission() zwingend aus User-Geste heraus,
-          hier in try/catch + Promise-Guard gegen unhandled Rejections. */
     try {
       if (typeof DeviceOrientationEvent !== 'undefined' &&
           typeof DeviceOrientationEvent.requestPermission === 'function') {
         var p = DeviceOrientationEvent.requestPermission();
         if (p && typeof p.then === 'function') {
           p.then(function (res) {
-            if (!sensor) return; // Overlay inzwischen geschlossen
+            if (!sensor) return;
             if (res === 'granted') startSensors();
             else manualFallback(L('Zugriff verweigert. Bitte manuell eingeben.', 'Access denied. Please enter manually.'));
-          }).catch(function (err) {
-            console.warn('Sensor permission error:', err);
+          }).catch(function () {
             manualFallback(L('Berechtigung fehlgeschlagen. Manuell eingeben.', 'Permission failed. Enter manually.'));
           });
-        } else {
-          startSensors();
-        }
+        } else startSensors();
       } else if ('DeviceOrientationEvent' in window) {
-        /* Android / Desktop */
         startSensors();
       } else {
         manualFallback(L('Kein Sensor verfügbar. Manuell eingeben.', 'No sensor available. Enter manually.'));
       }
     } catch (err) {
-      console.warn('Sensor init error:', err);
       manualFallback(L('Sensorinitialisierung fehlgeschlagen. Manuell eingeben.', 'Sensor init failed. Enter manually.'));
     }
   }
@@ -896,9 +873,9 @@
     if (!sensor) return;
     var man = document.getElementById('ux-manual');
     var manual = man && man.value !== '' ? parseFloat(man.value) : null;
-    
+
     if (sensor.mode === 'compass') {
-      var val = manual !== null ? manual : (sensor.samples.length ? circularMean(sensor.samples) : null);
+      var val = manual !== null && isFinite(manual) ? manual : (sensor.samples.length ? circularMean(sensor.samples) : null);
       if (val === null) { toast(L('Kein Messwert vorhanden.', 'No measurement available.')); return; }
       var target = document.querySelector('[data-field="env.azimuthDeg"]') ||
         findByLabel(document.querySelector('.shot-panel') || document, /azimut|schussrichtung/i);
@@ -906,7 +883,7 @@
       fireField(target, Math.round(((val % 360) + 360) % 360));
       toast(L('Schussrichtung übernommen: ', 'Azimuth applied: ') + Math.round(val) + '°');
     } else {
-      var tv = manual !== null ? manual : (sensor.tiltSamples.length ? mean(sensor.tiltSamples) : sensor.tilt);
+      var tv = manual !== null && isFinite(manual) ? manual : (sensor.tiltSamples.length ? mean(sensor.tiltSamples) : sensor.tilt);
       var tf = document.querySelector('[data-field="env.shotAngleDeg"]') ||
         findByLabel(document.querySelector('.shot-panel') || document, /schusswinkel|bergauf/i);
       if (!tf) { toast(L('Winkel-Feld nicht gefunden.', 'Angle field not found.')); return; }
@@ -918,22 +895,21 @@
 
   function closeSensor() {
     if (sensor && sensor.timer) clearInterval(sensor.timer);
-     if (orientHandler) { window.removeEventListener('deviceorientation', orientHandler, true); orientHandler = null; }
+    if (orientHandler) { window.removeEventListener('deviceorientation', orientHandler, true); orientHandler = null; }
     sensor = null;
     var ov = document.getElementById('ux-sensor');
     if (ov) ov.remove();
   }
 
-  // Event Listener für den Button: Delegation auf document in der Capture-Phase –
-  // überlebt Re-Render / DOM-Recycling, da nie an einen konkreten Button gebunden.
+  /* Capture-Phase + stopPropagation: dieses Overlay ersetzt den einfachen
+     Kompass-Snapshot aus app.js deterministisch. */
   document.addEventListener('click', function (ev) {
     var btn = ev.target && ev.target.closest ? ev.target.closest('[data-action="sensor"]') : null;
     if (!btn) return;
     ev.preventDefault();
     ev.stopPropagation();
-    try {
-      openSensor();
-    } catch (err) {
+    try { openSensor(); }
+    catch (err) {
       console.warn('openSensor error:', err);
       toast(L('Sensor-Overlay konnte nicht geöffnet werden.', 'Sensor overlay failed to open.'));
     }
@@ -963,15 +939,20 @@
       var vc = document.createElement('div');
       vc.className = 'card';
       vc.id = 'ux-version-card';
-      var eng = (window.Ballistics && (window.Ballistics.version || window.Ballistics.VERSION)) || '—';
+      var engCore = (window.Ballistics && window.Ballistics.VERSION) || '—';
+      var eng4 = (window.Ballistics4DOF && window.Ballistics4DOF.version) || '—';
+      var K = (window.Ballistics4DOF && window.Ballistics4DOF.constants) || {};
       vc.innerHTML =
         '<h3>' + L('App-Version', 'App Version') + '</h3>' +
         '<div class="version-hero"><div class="version-badge">v' + appVersion() + '</div>' +
         '<div class="version-meta"><span>' + L('Sniper Ballistik · Offline-PWA', 'Sniper Ballistik · Offline PWA') + '</span>' +
-        '<span>' + L('Build', 'Build') + ' <b>2026-11-27</b></span></div></div>' +
+        '<span>' + L('Build', 'Build') + ' <b>2026-12-05</b></span></div></div>' +
         '<div class="version-rows">' +
           '<div class="version-row"><span>' + L('Cache-Version', 'Cache version') + '</span><b id="ux-cache-ver">…</b></div>' +
-          '<div class="version-row"><span>' + L('Physik-Engine', 'Physics engine') + '</span><b>' + eng + '</b></div>' +
+          '<div class="version-row"><span>' + L('4DOF-Engine (aktiv)', '4DOF engine (active)') + '</span><b>' + eng4 + '</b></div>' +
+          '<div class="version-row"><span>' + L('Cd-Tabellen / Helfer', 'Cd tables / helpers') + '</span><b>' + engCore + '</b></div>' +
+          '<div class="version-row"><span>DRAG_NORM</span><b>' + (K.DRAG_NORM != null ? K.DRAG_NORM.toFixed(3) : '—') + '</b></div>' +
+          '<div class="version-row"><span>K_MAGNUS</span><b>' + (K.K_MAGNUS != null ? K.K_MAGNUS.toFixed(3) : '—') + '</b></div>' +
           '<div class="version-row"><span>' + L('DB Langwaffen', 'DB long guns') + '</span><b>' + (window.AMMO_DB_VERSION_LONG || '—') + '</b></div>' +
           '<div class="version-row"><span>' + L('DB Kurzwaffen', 'DB handguns') + '</span><b>' + (window.AMMO_DB_VERSION_SHORT || '—') + '</b></div>' +
         '</div>';
@@ -999,7 +980,7 @@
   });
 
   /* ==========================================================================
-     RENDER-OBSERVER: mountet alles nach jedem app-Render erneut
+     RENDER-OBSERVER
      ======================================================================== */
   var pending = false;
   function mountAll() {
@@ -1016,7 +997,9 @@
     requestAnimationFrame(mountAll);
   }
   var root = document.getElementById('app') || document.body;
-  new MutationObserver(schedule).observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-theme', 'data-view'] });
+  new MutationObserver(schedule).observe(root, {
+    childList: true, subtree: true, attributes: true, attributeFilter: ['data-theme', 'data-view']
+  });
   window.addEventListener('resize', function () { if (chartCanvas) drawChart(); });
   mountAll();
 

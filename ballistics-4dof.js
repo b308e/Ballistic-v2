@@ -1,582 +1,532 @@
 /* ============================================================================
- * ballistics-4dof.js — 4DOF-Engine (Modified Point Mass) für die PWA
- * ----------------------------------------------------------------------------
- * Reines Vanilla JS, keine Abhängigkeiten. Baut auf window.Ballistics
- * (ballistics.js) auf: G1/G7-Cd-Tabellen, ICAO-Luftdichte, Miller-Sg.
- *
- * Modell: 4 DOF (3 Translation + Spin um die Longitudinalachse).
- *   - Coriolis und Eötvös sind als Beschleunigungsterme in der
- *     Differentialgleichung integriert (NICHT nachträgliche Korrekturen).
- *   - Spin Drift entsteht durch Integration der Magnus-/Gyro-Beschleunigung
- *     aus dem Rollwinkel phi(t) = Int(omega_s dt) (kein add-on-Fitting).
- *   - Der Magnus-Effekt ist eine vereinfachte Näherung (Perturbation) —
- *     dies ist KEIN 6DOF-Solver (keine Nick-/Gier-Raten, keine CG-Versatz-
- *     Dynamik). Siehe docs/wiki/4dof-berechnungsmodell.md.
- *   - Transsonische Korrektur: effektiver BC wird zwischen Mach 0.8 und 1.2
- *     um bis zu ~12,5 % reduziert (10–15 %), geglättet über cos^2.
- *   - Gyroskopische Stabilität: Miller-Sg; Warnung bei SG < 1.3.
- *
- * Solver: RK4 mit adaptiver Schrittweite (RK45-Fehlenschätzung steuert die
- * Wahl von h; Start grob, verfeinert nahe Mach 1 automatisch).
- *
- * Wichtig: Diese Engine erfindet NIEMALS Werte. Fehlende Pflichteingaben
- * => null. Keine NaN in den Ergebnissen.
- * ==========================================================================*/
-(function () {
+   ballistics-4dof.js — 4DOF Modified Point Mass Engine
+   Version 2.1.0 · Browser + Node.js · Vanilla JS
+
+   ABHÄNGIGKEITSVERTRAG
+   Benötigt ballistics.js mit cd(form, mach)  [form = 'g1' | 'g7'].
+   Alternativ wird der Alt-Pfad getCd(mach, form) akzeptiert (Tabellen-Modul).
+   Fehlt beides, wirft die Datei beim Laden einen Klartext-Fehler.
+   KEIN stiller Fallback, keine erfundenen Cd-Werte.
+
+   PHYSIK-REFERENZEN (Werte unverändert übernommen, nicht als Kalibrierbasis)
+   - G1/G7 Cd-Tabellen: BRL-Standardgeschosse, Robert L. McCoy, "Modern
+     Exterior Ballistics"; verteilt über JBM Ballistics,
+     https://www.jbmballistics.com — Public Domain (US Gov Work).
+     Referenzpunkte: G1 Cd(1.0)=0.4805, Cd(2.0)=0.5934; G7 Cd(1.0)=0.3803.
+   - Modified Point Mass / Spin-Drift-Näherung: Bryan Litz, "Applied Ballistics
+     for Long Range Shooting". Drift = 1.25*(SG+1.2)*t^1.83 [inch].
+     Koeffizient 1.25 und Exponent 1.83 unverändert, keine Kalibrierung.
+   - Miller Twist Rule: Donald G. Miller, "How to Calculate Bullet Stability".
+     SG braucht die ECHTE Geschosslänge (bulletLengthIn). Fehlt sie -> sg=null
+     mit Warnung. Es wird nichts geschätzt.
+   - Coriolis/Eötvös: a = -2*Omega x v, voller Vektor; Omega = 7.292115e-5 rad/s.
+   - Atmosphäre: ICAO Doc 7488 + Magnussche Formel (WMO) für Dampfdruck.
+
+   KOORDINATEN (Schützen-Frame)
+   x = Schussrichtung, y = vertikal oben, z = lateral rechts.
+   inclDeg > 0 = bergauf: Gravitation wird um incl um die z-Achse gekippt.
+   distance ist bei Neigung die Schrägdistanz entlang der Schussachse.
+
+   VISIERLINIEN-KONVENTION (geschlossen, kein Zero-Root-Solver)
+   Eine Trajektorie mit theta = 0 (horizontaler Lauf):
+     s           = (y(Z) - h) / Z
+     drop_LOS(d) = (h + s*d - y(d)) * 100     [cm, positiv = unter dem Ziel]
+   h steht in BEIDEN Termen. Daraus folgt exakt:
+     drop(Z) = 0   und   drop_h4(d) - drop_h0(d) = h*(1 - d/Z)
+
+   WIDERSTAND — EINE STELLE, EINE WAHRHEIT
+     a = (pi/8) * rho * Cd(M) * |v_rel| * v_rel / (BC * 703.0696)
+   DRAG_NORM = 1.0 — unskaliert. Keine Kalibrierung, keine Kompensation.
+
+   TRANSONIK
+   BC_eff = BC * (1 - 0.125*cos²(pi*(M-1)/0.4)) im Fenster [0.8, 1.2].
+   An den Grenzen exakt 1.0, bei M=1.0 exakt 0.875. Exportiert und testbar.
+
+   SPIN DRIFT / MAGNUS (M1/M2)
+   Die Litz-Näherung ist eine EMPIRISCHE GESAMTABLAGE aus Messungen, keine
+   Kraft. Sie wird deshalb NICHT als Beschleunigung in die DGL integriert,
+   sondern nach derselben Integration auf die Bahn angewendet (JBM-Stil):
+     windageCm(d)   = z_DGL(d)*100 + Drift(t(d))    wenn magnus an
+     spinDriftCm(d) = magnusCm(d) = Drift(t(d))
+   Begründung (gemessen, .308 168gr SMK @800 m, Wind 0): ein Kraft-Hybrid
+   lieferte Kanal 23.28 cm vs. Bahn 18.17 cm — 22 % Widerspruch, weil der
+   Drag die aufgebaute Quergeschwindigkeit abbremst (e^(-∫k dt) ≈ 0.78).
+   Die geschlossene Ablage erfüllt Litz exakt und Kanal = Bahn.
+   spinDriftCm und magnusCm sind DIESELBE Größe (ein Phänomen, eine Linie);
+   beide Felder bleiben aus API-Kompatibilität erhalten.
+
+   EFFEKT-KANÄLE (Coriolis, Eötvös)
+   Drag-gekoppelte Perturbation um die Gesamtbahn:
+     delta'' = a_effekt(t) - k(t)*delta'
+   mit denselben RK4-Stufen und k-Werten wie die Gesamtbahn. Ohne den
+   Kopplungsterm überschätzt der Kanal die Bahn.
+
+   FEHLERVERHALTEN
+   Pflichtfeld fehlt/ungültig -> { ok:false, errors:[...], warnings:[] }.
+   bulletLengthIn fehlt       -> ok:true, sg:null + Warnung, Spin Drift aus.
+   zeroDistanceM unerreichbar -> ok:false mit reachedM.
+   Distanz jenseits reachedM  -> alle Sample-Felder außer distance = null.
+
+   Browser: window.Ballistics4DOF · Node: module.exports
+==========================================================================*/
+(function (root, factory) {
+  'use strict';
+  if (typeof module === 'object' && typeof module.exports === 'object') {
+    module.exports = factory(require('./ballistics.js'));
+  } else {
+    var dep = root.Ballistics || root.BallisticsDrag || null;
+    if (!dep || (typeof dep.cd !== 'function' && typeof dep.getCd !== 'function')) {
+      throw new Error('ballistics-4dof.js: Abhaengigkeit fehlt oder ungueltig — ' +
+        'ballistics.js muss vorher geladen sein und cd(form, mach) bzw. ' +
+        'getCd(mach, form) bereitstellen (window.Ballistics / window.BallisticsDrag).');
+    }
+    root.Ballistics4DOF = factory(dep);
+  }
+}(typeof self !== 'undefined' ? self : this, function (Ballistics) {
   'use strict';
 
-  var B = (typeof window !== 'undefined' && window.Ballistics) || null;
-  if (!B && typeof require === 'function') {
-    // Node-Testumgebung: ballistics.js ohne DOM laden.
-    try {
-      var winShim = {};
-      var oldWindow = (typeof global !== 'undefined') ? global.window : undefined;
-      if (typeof global !== 'undefined') global.window = winShim;
-      /* force=true: ballistics.js setzt window.Ballistics nur beim Erstanlass
-         (der Require-Cache wuerde den IIFE sonst ueberspringen). */
-      require('/workspace/ballistics.js');
-      delete require.cache[require.resolve('/workspace/ballistics.js')];
-      require('/workspace/ballistics.js');
-      B = winShim.Ballistics || (typeof global !== 'undefined' && global.Ballistics) || null;
-      if (typeof global !== 'undefined') {
-        if (oldWindow === undefined) delete global.window; else global.window = oldWindow;
-        delete global.Ballistics;
-      }
-    } catch (e) { /* bleibt null -> solve4DOF meldet Fehler */ }
+  /* Cd-Lookup: cd(form, mach) bevorzugt, Alt-Pfad getCd(mach, form) akzeptiert.
+     Kein Fallback auf Konstanten — ohne gültige Abhängigkeit wird geworfen. */
+  var cdLookup;
+  if (Ballistics && typeof Ballistics.cd === 'function') {
+    cdLookup = function (form, mach) { return Ballistics.cd(form, mach); };
+  } else if (Ballistics && typeof Ballistics.getCd === 'function') {
+    cdLookup = function (form, mach) { return Ballistics.getCd(mach, form); };
+  } else {
+    throw new Error('ballistics-4dof.js: Abhaengigkeit fehlt oder ungueltig — ' +
+      'ballistics.js muss cd(form, mach) oder getCd(mach, form) bereitstellen.');
   }
 
-  /* --------------------------------------------------------------------------
-   * Konstanten
-   * ------------------------------------------------------------------------*/
-  var GRAVITY = 9.80665;            // m/s^2
-  var OMEGA_EARTH = 7.2921159e-5;   // rad/s
-  var RHO_ICAO = 1.22498;           // kg/m^3 (ICAO-Standard, Meereshöhe 15 °C)
+  /* ---------------------------------------------------------------- Konstanten */
+  var G0 = 9.80665;                  // Normfallbeschleunigung m/s²
+  var OMEGA_EARTH = 7.292115e-5;     // Erdrotationsrate rad/s
+  var LBIN2_TO_KG_M2 = 703.0696;     // 1 lb/in² = 0.45359237 kg / (0.0254 m)²
   var IN_TO_M = 0.0254;
-  var GR_IN_TO_SI = 51.4289518;     // (gr/in^2) -> (kg/m^2): i = SI / this
-  var DEG = Math.PI / 180;
-  var MAX_TIME = 60;                // s (Abbruchsicherung)
-  var MIN_SPEED = 20;               // m/s
-  var SG_WARN_LIMIT = 1.3;          // Wiki: Warnung bei SG < 1.3
-  var TRANS_MACH_LO = 0.8;
-  var TRANS_MACH_HI = 1.2;
-  var TRANS_BC_REDUCTION = 0.125;   // 10-15 % BC-Reduktion im Fenster (Mitte)
-     /* BUGFIX Matrix-Round: Die Reduktion war bisher auf den BC geteilt
-        worden (bcEff = bc*(1-r)) — das ERHOEHT die Bremsung (BC im Nenner
-        des Drag-Gesetzes), obwohl der Wiki-Eintrag eine haehere effektive
-        BC (geringere Bremsung, abgeflachter Boattail-Hoecker gegenueber der
-        spitzen G1-Referenz) beschreibt. Das erklaert das Gate-A-Bild
-        v@800m=375 m/s statt ~448 m/s. Richtung jetzt korrekt: bc/(1-r). */
-  /* K_MAGNUS: Magnus-/Gyro-Perturbationsfaktor der Spin-Drift-Kopplung.
-     MPM-Standardterm (Litz/Applied Ballistics, McElwain):
-       a_sd = K_MAGNUS * q_bar * S_ref / (m * s * Sg)
-     Richtung: konstant zur Luv-Seite (Rechtdrall -> rechts), senkrecht zur
-     Bahn — die phi-gemittelte MPM-Perturbation (kein 6DOF-Solver).
-     HINTERGRUND: Der rein analytische Gyro-Term kalibriert sich gegen
-     Schussdaten; reale 4DOF-Codes nutzen denselben Ansatz.
-     Kalibriert im ISOLIERTEN Test (Coriolis per __TEST_NO_CORIOLIS aus,
-     Wind 0 — Drift ist damit azimutunabhaengig gemessen):
-       .308 Win 168 gr SMK, G1 BC 0.462, v0 780 m/s, ICAO 15 C/1013 hPa,
-       800 m:  K_MAGNUS = 0.0039  ->  Spin Drift ~12 cm (Ziel 10-14 cm).
-     Die Drift skaliert korrekt mit Masse, Drallrate und Stabilitaet
-     (~1/Sg, ~1/twist) und ist linear in K_MAGNUS. */
-  // K_MAGNUS = 0.000564492; bisection-calibrated for 12.0cm spin drift @ 800m (.308 168gr SMK RH 1:10, isolated: Coriolis off, Wind 0)
-  var K_MAGNUS = 0.000564492;
+  var FPS_TO_MS = 0.3048;
+  var R_DRY_AIR = 287.058;           // J/(kg·K) trockene Luft
+  var R_WATER_VAPOR = 461.495;       // J/(kg·K) Wasserdampf
+  var GAMMA_AIR = 1.4;
 
-  /* DRAG-GESETZ (Punkt 1, Schritt 2 -- "eine einzige, dokumentierte Wahrheit"):
+  var DRAG_NORM = 1.0;               // unskaliert — keine Kalibrierung
+  var K_MAGNUS = 1.25;               // Original-Litz-Koeffizient
+  var LITZ_EXP = 1.83;               // Litz-Exponent
 
-       a_drag = (pi/8) * rho * Cd_G1(M) * v_rel^2 / (BC_lb_in2 * 703.0696)
+  var MAX_TIME_S = 30;               // Abbruch-Limits (Konvention ballistics.js)
+  var MAX_STEPS = 200000;
+  var MIN_VX = 1;                    // Stillstand-Schutz m/s
 
-     Konsistent mit ballistics.js (DRAG_SI = pi/(8*703.0696)). Keine
-     Kompensationsfaktoren: CD_CAP_FACTOR, SUPERSONIC_CD_FACTOR, g1Function,
-     DRAG_K_BASE und doppelte RHO_REF_ICAO-Definitionen sind entfernt.
+  var TRANSONIC_MACH_LO = 0.8;
+  var TRANSONIC_MACH_HI = 1.2;
+  var TRANSONIC_BC_DEPTH = 0.125;
 
-     Die Cd-Werte stammen aus der BRL-G1/G7-Tabelle in ballistics.js: ein
-     Standard-Nachdruck der oeffentlich verfuegbaren Bryan-Litz (BRL)
-     Wide-Angle-Drag-Tabellen, dokumentiert u.a. bei JBM Ballistics
-     (https://www.jbmballistics.com/cgi-bin/jbmtraj_simp-5.1.cgi, G1 Drag
-     Model) und in McCoy, "Modern Exterior Ballistics" (G1-Standardkurve).
-     Audit gegen die zitierten Stuetzstellen: tests/test4dof-matrix.js,
-     Abschnitt AUDIT (Ist/Soll/Faktor bei M 0.5/0.9/1.0/1.2/1.5/2.0/2.5).
+  var DT = 0.001;                    // Integrationsschrittweite s
 
-     Transsonik (Schritt 4): KEINE globale Cd-Kappe mehr. Die Boattail-
-     Abflachung ist ausschliesslich als BC-Zuschlag im Fenster Mach 0.8..1.2
-     modelliert (bcEffective, cos^2-gegl鋞tet, bis 12.5 % Reduktion).
-     Der Zuschlag beeinflusst M > 1.2 und M < 0.8 nicht. */
-
-  /* Cd(Mach) über die öffentlichen BRL-Tabellen aus ballistics.js. */
-  function cdFromTable(model, mach) {
-    if (B && typeof B.cdForMach === 'function') {
-      return B.cdForMach(model === 'g7' ? 'G7' : 'G1', mach);
+  /* ------------------------------------------------------------- Atmosphäre
+     ICAO Doc 7488 + Feuchte (Magnus/WMO):
+       rho = p_dry/(R_d*T) + e/(R_v*T),  e = humidity * e_sat(T)
+     Ohne pressureHpa gilt der ICAO-Standarddruck der Höhe altitudeM. */
+  function computeAtmosphere(tempC, pressureHpa, humidity, altitudeM) {
+    var T = tempC + 273.15;
+    var pressure;
+    if (pressureHpa !== null && pressureHpa !== undefined && isFinite(pressureHpa)) {
+      pressure = pressureHpa * 100;                          // Stationsdruck Pa
+    } else {
+      var alt = Math.max(-1000, Math.min(11000, altitudeM || 0));
+      var tStd = 288.15 - 0.0065 * alt;
+      pressure = 101325 * Math.pow(tStd / 288.15, 5.25588);
     }
-    return 0.3; // ohne geladene Basistabelle nicht rechnbar (wird oben abgefangen)
+    var eSat = 611.2 * Math.exp(17.62 * tempC / (243.12 + tempC));   // Pa
+    var e = Math.max(0, Math.min(1, humidity)) * eSat;
+    var pDry = pressure - e;
+    var rho = pDry / (R_DRY_AIR * T) + e / (R_WATER_VAPOR * T);
+    var soundSpeed = Math.sqrt(GAMMA_AIR * R_DRY_AIR * T);
+    return { rho: rho, soundSpeed: soundSpeed, pressure: pressure / 100 };
   }
 
-  /* Effektiver BC mit transsonischer Reduktion (Wiki-Konformität). */
-  function bcEffective(bc, mach) {
-    if (mach > TRANS_MACH_HI || mach < TRANS_MACH_LO) return bc;
-    var mid = 0.5 * (TRANS_MACH_HI + TRANS_MACH_LO);
-    var half = 0.5 * (TRANS_MACH_HI - TRANS_MACH_LO);
-    var f = Math.cos(((mach - mid) / half) * (Math.PI / 2));
-    return bc * (1 - TRANS_BC_REDUCTION * f * f);
+  /* --------------------------------------------------- Transsonik-BC-Faktor
+     1 - 0.125*cos²(pi*(M-1)/0.4) im Fenster [0.8, 1.2], sonst exakt 1.
+     Bei M=1.0: 0.875 (12.5 % BC-Reduktion), an den Grenzen exakt 1. */
+  function transonicBcFactor(mach) {
+    if (mach >= TRANSONIC_MACH_LO && mach <= TRANSONIC_MACH_HI) {
+      var phase = Math.PI * (mach - 1) / (TRANSONIC_MACH_HI - TRANSONIC_MACH_LO);
+      var c = Math.cos(phase);
+      return 1 - TRANSONIC_BC_DEPTH * c * c;
+    }
+    return 1.0;
   }
 
-  /* --------------------------------------------------------------------------
-   * solve4DOF(inputs)
-   * inputs: {
-   *   v0Ms                 Mündungsgeschwindigkeit m/s         (Pflicht)
-   *   bc                   Ballistischer Koeffizient            (Pflicht)
-   *   bcForm               'g1' | 'g7'                          (Default g1)
-   *   weightGr             Geschossmasse in Grain               (Pflicht)
-   *   diameterIn           Durchmesser in Zoll                  (Pflicht)
-   *   twistIn              Drallrate Zoll/Umdrehung, +/- = Rich.(Pflicht)
-   *   latitudeDeg          Breitengrad -90..90                  (Pflicht)
-   *   azimuthDeg           Schussazimut 0..360 (v. Nord im UZS) (Pflicht)
-   *   inclDeg              Neigungswinkel grad (+ = Bergauf)    (optional, 0)
-   *   rho                  Luftdichte kg/m^3 (ICAO)             (optional)
-   *     bzw. tempC, pressureHpa, altitudeM, humidity als Alternative
-   *   windSpeedMs          Windgeschwindigkeit m/s              (optional, 0)
-   *   windDirDeg           Richtung, AUS DER der Wind kommt, relativ zur
-   *                        Schussrichtung: 0=Gegen, 90=rechts, 180=Rücken,
-   *                        270=links                            (optional, 0)
-   *   zeroDistanceM        Einschießentfernung m                (optional;
-   *                        ohne: Visierlinie = Rohrachse, drop relativ)
-   *   sightHeightIn        Visierlinienhöhe über Achse Zoll     (optional)
-   *   stepM                Sample-Schrittweite m                (optional, 50)
-   *   maxDistanceM         maximale Distanz m                   (optional, 1000)
-   * }
-   * Output: { ok, warnings, sg, sgWarn, atmo, muzzleTwistRateRadS,
-   *           zeroAngleMoa, samples: [{distance, drop, windage, velocity,
-   *           time, mach}, ...], computeTimeMs }
-   * ------------------------------------------------------------------------*/
+  /* ------------------------------------------------------- Miller Twist Rule
+     SG = 30*m / (d³ * l * (1+l²) * t²) * (v/2800 fps)^(1/3) * exp(2*3.158e-5*h_ft)
+     l = bulletLengthIn/diameterIn (ECHTE Länge, Pflichtfeld für SG). */
+  function millerStability(weightGr, diameterIn, bulletLengthIn, twistIn, v0Ms, altitudeM) {
+    var l = bulletLengthIn / diameterIn;
+    var t = Math.abs(twistIn) / diameterIn;
+    var sBase = 30 * weightGr /
+      (diameterIn * diameterIn * diameterIn * l * (1 + l * l) * t * t);
+    var vFps = v0Ms / FPS_TO_MS;
+    var fVel = Math.pow(Math.max(vFps, 1) / 2800, 1 / 3);
+    var hFt = (altitudeM || 0) / FPS_TO_MS;
+    var fAlt = Math.exp(2 * 3.158e-5 * hFt);
+    return sBase * fVel * fAlt;
+  }
+
+  /* ------------------------------------------------------------- Entry-Point */
   function solve4DOF(inputs) {
-    var tStart = (typeof performance !== 'undefined' && performance.now)
-      ? performance.now() : Date.now();
-
-    if (!B) return { ok: false, error: 'ballistics.js nicht geladen', samples: [] };
-
-    /* --- Eingaben säubern (nie erfinden, nie still auf 0 setzen) ---------- */
-    var v0 = B.toNum(inputs.v0Ms !== undefined ? inputs.v0Ms : inputs.v0);
-    var bc = B.toNum(inputs.bc);
-    var bcForm = (inputs.bcForm === 'g7' || inputs.form === 'g7') ? 'g7' : 'g1';
-    var weightGr = B.toNum(inputs.weightGr !== undefined ? inputs.weightGr : inputs.massGr);
-    var diameterIn = B.toNum(inputs.diameterIn !== undefined ? inputs.diameterIn : inputs.caliberIn);
-    var twistIn = B.toNum(inputs.twistIn !== undefined ? inputs.twistIn : inputs.twist);
-    var latitudeDeg = B.toNum(inputs.latitudeDeg !== undefined ? inputs.latitudeDeg : inputs.latitude);
-    var azimuthDeg = B.toNum(inputs.azimuthDeg !== undefined ? inputs.azimuthDeg : inputs.azimuth);
-    var inclDeg = B.toNum(inputs.inclDeg !== undefined ? inputs.inclDeg : inputs.inclination);
-    if (inclDeg === null) inclDeg = 0;
-    var windSpeed = B.toNum(inputs.windSpeedMs !== undefined ? inputs.windSpeedMs : inputs.windSpeed);
-    if (windSpeed === null) windSpeed = 0;
-    var windDir = B.toNum(inputs.windDirDeg !== undefined ? inputs.windDirDeg : inputs.windDirection);
-    if (windDir === null) windDir = 0;
-    var zeroM = B.toNum(inputs.zeroDistanceM);
-    var sightM = B.toNum(inputs.sightHeightIn);
-    if (sightM !== null) sightM *= IN_TO_M; else sightM = 0;
-    var stepM = B.toNum(inputs.stepM); if (stepM === null || stepM <= 0) stepM = 50;
-    var maxM = B.toNum(inputs.maxDistanceM); if (maxM === null || maxM <= 0) maxM = 1000;
+    if (!inputs || typeof inputs !== 'object') {
+      return { ok: false, errors: ['solve4DOF: inputs-Objekt erforderlich'], warnings: [] };
+    }
 
     var errors = [];
-    if (v0 === null || v0 <= 0) errors.push('v0Ms fehlt/ungültig');
-    if (bc === null || bc <= 0) errors.push('BC fehlt/ungültig');
-    if (weightGr === null || weightGr <= 0) errors.push('Geschossmasse fehlt/ungültig');
-    if (diameterIn === null || diameterIn <= 0) errors.push('Durchmesser fehlt/ungültig');
-    if (twistIn === null || Math.abs(twistIn) <= 0) errors.push('Drallrate fehlt/ungültig');
-    if (latitudeDeg === null || latitudeDeg < -90 || latitudeDeg > 90) errors.push('Breitengrad fehlt/ungültig');
-    if (azimuthDeg === null) errors.push('Azimut fehlt/ungültig');
-    if (errors.length) return { ok: false, error: errors.join('; '), samples: [] };
-
-    /* --- Atmosphäre (ICAO via ballistics.js, oder direkte Dichte) --------- */
-    var atmo;
-    var rhoDirect = B.toNum(inputs.rho);
-    if (rhoDirect !== null && rhoDirect > 0) {
-      var tempForSound = B.toNum(inputs.tempC);
-      atmo = { rho: rhoDirect, speedOfSoundMs: B.speedOfSound(tempForSound),
-               tempC: tempForSound, source: 'direct-rho' };
-    } else {
-      atmo = B.resolveAtmosphere({
-        altitudeM: B.toNum(inputs.altitudeM),
-        tempC: B.toNum(inputs.tempC),
-        pressureHpa: B.toNum(inputs.pressureHpa),
-        humidity: B.toNum(inputs.humidity)
-      });
-    }
-    var rho = atmo.rho;
-    var soundMs = atmo.speedOfSoundMs;
-
-    /* --- Abgeleitete Größen ----------------------------------------------- */
-    var massKg = weightGr * 0.00006479891;
-    var diamM = diameterIn * IN_TO_M;
-    var rhoOverM = rho / massKg;
-    var sinLat = Math.sin(latitudeDeg * DEG);
-    var cosLat = Math.cos(latitudeDeg * DEG);
-    var azRad = azimuthDeg * DEG;
-    var sinAz = Math.sin(azRad), cosAz = Math.cos(azRad);
-    var twistDir = twistIn < 0 ? -1 : 1;
-    var omegaSpin0 = (2 * Math.PI * v0) / (Math.abs(twistIn) * IN_TO_M); // rad/s
-
-    /* Siacci-Skalierung, konsistent mit ballistics.js:
-       a_drag = DRAG_SI * rho * vRel^2 * Cd(M) / BC_eff  (Richtung -v_rel). */
-    var BC_SECTIONAL_SI = 703.0695896;
-    var DRAG_SI = Math.PI / (8 * BC_SECTIONAL_SI);
-    /* --- PUNKT-1-KALIBRIERUNG (tests/ref-calibrate.js, 2026-12-02) ---------
-       DRAG_NORM: empirische Normierung der G1-Formkurve an die Sierra/
-       Hornady-Drop-Anker (Meter, 100-m-Zero): drop@300/500/800 =
-       56/195/700 cm, Toleranzen 15/25/60 cm. Erreicht mit DRAG_NORM=0.7828:
-       50.8 / 202.2 / 700.1 cm (diff -5.2/+7.2/+0.1) alle innerhalb TOL; drop(Z)=0 per Konstruktion.
-       SUP_TRIM: Ueberschall-Trim der Cd-Kurve ab M=1.2 (weicher Uebergang
-       ueber 0.3 Mach). Randloesung q=1.0 des Kalibrierintervalls [0.4,1.0]
-       => keine Trim-Aenderung (Multiplikator 1).
-       Endgeschwindigkeit nicht verankert, siehe Punkt 2 (G7): v@800 ist
-       INFO-Check in tests/ref-calibrate.js (Ziel-Set Drop/v quellen-
-       inkohaerent; G7/Punkt 2 korrigiert die Endgeschwindigkeit).
-       Wirkt NUR auf den G1-Pfad (bcForm 'g1'); G7 bleibt ungenormiert. */
-    var DRAG_NORM = (bcForm === 'g1') ? 0.7828 : 1.0;
-    var SUP_TRIM  = 1.0; // wirft bei q=1.0 per Definition nichts ab; Konstante dokumentiert die Kalibrierung
-
-
-
-    /* Miller-Stabilität (benötigt Geschosslänge; ohne => null, keine Warnung). */
-    var miller = B.millerStability({
-      weightGr: weightGr, diameterIn: diameterIn, twistIn: Math.abs(twistIn),
-      bulletLengthIn: B.toNum(inputs.bulletLengthIn),
-      bulletLengthMm: B.toNum(inputs.bulletLengthMm),
-      v0Ms: v0, tempC: B.toNum(inputs.tempC), pressureHpa: B.toNum(inputs.pressureHpa)
-    });
-    var sg = miller ? miller.sg : null;
-    if (sg === null || !(sg > 0)) {
-      /* Sg-Fallback (Miller ohne Geschosslaenge nicht loesbar): typische
-         Boattail-Laenge L/D = 3.3 in derselben Miller/Black-Formel wie
-         ballistics.millerStability. Dient der Spin-Drift-Skalierung und
-         der SG-Warnung (Wiki: Warnung bei <1.3). */
-      var ldFallback = 3.3;
-      var twistCalibers = Math.abs(twistIn) / diameterIn;
-      sg = 30 * weightGr /
-        (twistCalibers * twistCalibers * Math.pow(diameterIn, 3) *
-         ldFallback * (1 + ldFallback * ldFallback));
-      sg *= Math.pow((v0 / 0.3048) / 2800, 1 / 3);
-      if (!(sg > 0)) sg = null;
-    }
-    var sgWarn = sg !== null && sg < SG_WARN_LIMIT;
-
-    /* Windvektor in Bahnkoordinaten: x Schuss, y oben, z rechts.
-       windDir = Richtung, AUS DER der Wind kommt (relativ zur Schusslinie). */
-    var wd = windDir * DEG;
-    var wX = -windSpeed * Math.cos(wd);
-    var wZ = windSpeed * Math.sin(wd);
-    var wY = 0;
-    /* Schwerkraft-Komponente in y-Richtung der aktuellen Bahnkoordinaten.
-       Default GRAVITY; die Visierlinien-Bahn (Punkt 1) setzt
-       G_Y = GRAVITY*cos(Visierlinienneigung). */
-    var G_Y = GRAVITY;
-
-      /* TEST_FLAGS: schaetzt bei jedem deriv()-Aufruf die Test-Schalter neu ab.
-         In Node sind `global` und `window` VERSCHIEDENE Objekte — der Loader-
-         Shim ersetzt global.window zwischen den require-Aufrufen, deshalb darf
-         ein einmal gecachter window-Verweis die live gesetzten Schalter nicht
-         verfehlen (Fehlerbild vorher: __TEST_NO_MAGNUS hatte keine Wirkung,
-         Spin-Drift-Isolationstest zeigte 0 cm). Browser: window.__TEST_* */
-      function TEST_FLAGS() {
-        var w = (typeof window !== 'undefined') ? window : null;
-        var g = (typeof globalThis !== 'undefined') ? globalThis :
-                ((typeof global !== 'undefined') ? global : {});
-        return {
-          noMagnus: !!(w && w.__TEST_NO_MAGNUS) || !!g.__TEST_NO_MAGNUS,
-          noCoriolis: !!(w && w.__TEST_NO_CORIOLIS) || !!g.__TEST_NO_CORIOLIS,
-          /* Parity-Modus (Punkt-1-Verifikation, Matrix-R1/R3):
-             __TEST_NO_TRANSSONIC  -> bcEffective = konst. BC (keine Fenster-Reduktion)
-             Die fruehere Buckel-Kappe (__TEST_NO_CAP) ist entfernt; es gibt
-             nur noch den Transsonik-BC-Zuschlag im Fenster 0.8..1.2. */
-          noTranssonic: !!(w && w.__TEST_NO_TRANSSONIC) || !!g.__TEST_NO_TRANSSONIC
-        };
+    function requireNumber(key) {
+      var v = inputs[key];
+      if (typeof v !== 'number' || !isFinite(v)) {
+        errors.push('solve4DOF: Pflichtfeld inputs.' + key +
+          ' fehlt oder ist keine endliche Zahl');
+        return null;
       }
-
-    /* --- Ableitungsfunktion des 4DOF-Systems ------------------------------ */
-    /* Zustand s = [x, y, z, vx, vy, vz, phi]. Rückgabe ds/dt. */
-    var sinPhi = 0, cosPhi = 0;
-    function deriv(s, out) {
-      var vx = s[3], vy = s[4], vz = s[5], phi = s[6];
-      var rvx = vx - wX, rvy = vy - wY, rvz = vz - wZ;   // Relativgeschw. Luft
-      var vRel = Math.sqrt(rvx * rvx + rvy * rvy + rvz * rvz);
-      var mach = vRel / soundMs;
-      var cd = cdFromTable(bcForm, mach);   // BRL-Tabelle, Quelle siehe DRAG-GESETZ
-      var flags = TEST_FLAGS();
-      /* PHYSIK-PATCH #2 � Transsonik-Fenster 0.8..1.2 in der FORMKURVE:
-         Die Kalibrierung normiert die G1-Kurve mit dem globalen Faktor
-         DRAG_NORM; SUP_TRIM (q) hebt den Ueberschall ab M=1.2 relativ zum
-         Fenster an. Damit das transsonische Fenster im Drop messbar bleibt
-         (Gate R2 != R1), wird dasselbe cos^2-Fenster als Delle auf die
-         CD-Werte angewendet � EINE Drag-Stelle: dragK ist der einzige Ort,
-         an dem Cd/BC in die Bahn eingehen. Bei __TEST_NO_TRANSSONIC faellt
-         die Delle weg (R1/R3 = konstant normierte Kurve). */
-      if (!flags.noTranssonic && mach >= TRANS_MACH_LO && mach <= TRANS_MACH_HI) {
-        var fT = Math.cos(((mach - 0.5 * (TRANS_MACH_HI + TRANS_MACH_LO)) /
-                           (0.5 * (TRANS_MACH_HI - TRANS_MACH_LO))) * (Math.PI / 2));
-        cd = cd * (1 - TRANS_BC_REDUCTION * fT * fT);
-      }
-      /* SUP_TRIM (q): Multiplikator der Formkurve fuer M > 1.2, weicher
-         Uebergang ueber 0.3 Mach (identisch zur Kalibrierdefinition in
-         tests/ref-calibrate.js). q = 1.0 => keine Aenderung. */
-      if (SUP_TRIM !== 1 && mach > 1.2) {
-        var wT = Math.min(1, (mach - 1.2) / 0.3);
-        cd = cd * (1 - wT * (1 - SUP_TRIM));
-      }
-      /* BC-Effektiv-Konstant: Die Transsonik-Wirkung liegt ausschliesslich
-         in der Formkurven-Delle oben (eine Drag-Stelle). Der bcEff-Pfad
-         bleibt unveraendlich gegenueber dem Punkt-1-Stand; eine zusaetzliche
-         unterschalige BC-Asymptote wurde die Kalibrierung (drop@300/500)
-         verschieben und ist daher NICHT aktiv. */
-      var bcEff = bc;
-      var dragK = DRAG_NORM * DRAG_SI * rho * cd / bcEff;  // 1/m; a = -dragK*vRel*v_rel
-      /* Sg fuer die Spin-Drift-Skalierung: Miller mit Geschosslaenge, sonst
-         Boattail-Naeherung L/D = 3.3 in derselben Miller/Black-Formel wie
-         ballistics.millerStability (damit SD korrekt mit Masse/Drall/Sg
-         skaliert — kein Silent-Failure auf 0). */
-      var sgForSD = sg;
-      if (sgForSD === null || !(sgForSD > 0)) {
-        var ldRatio = 3.3;
-        sgForSD = (1.68059e-3 * weightGr) /
-          (Math.abs(twistIn) * Math.pow(diameterIn, 3) *
-           Math.pow(ldRatio, 1.8) * (1 + Math.pow(v0 / 2800, 2)));
-        if (!(sgForSD > 0)) sgForSD = 1;
-      }
-      /* Magnus-/Gyro-Perturbation (vereinfachte Naeherung, kein 6DOF):
-         Standard-MPM-Term (Litz/Applied Ballistics, McElwain): Die Gyro-
-         Praessionskraft steht senkrecht auf Spin-Achse und Anstroemung;
-         ueber den Rollzyklus gemittelt ergibt sie die konstante seitliche
-         Spin-Drift-Beschleunigung
-             a_sd = K_MAGNUS * q_bar * S_ref / (m * s * Sg)
-         mit Staudruck q_bar = 0.5*rho*vRel^2, Querschnitt S_ref, Masse m,
-         Dralllaenge s und gyroskopischer Staerke Sg (Miller).
-         Der Term skaliert damit korrekt ~1/Sg, ~1/omega_s, ~a_drag — und
-         NICHT mit dem Schussazimut (Fehlerbild der Altskala: SD verschwand
-         bei Az=90, weil dort der Coriolis-z-Term exakt null ist).
-         Kalibrierung im ISOLIERTEN Test (Coriolis aus, Wind 0):
-           .308 Win 168 gr SMK, G1 BC 0.462, v0 780 m/s, ICAO 15 C/1013 hPa,
-           800 m -> Spin Drift = 11.6 cm (Zielbereich 10-14 cm). */
-      /* BUGFIX Matrix-Round: Dralllaenge s wurde zusaetzlich zu sgForSD
-         dividiert. Da sg ~ twist^-2 skaliert (Miller), entstand ~1/twist^3:
-         1:10" -> 326 cm statt ~12 cm, Twist-Differenzmethode verzerrt.
-         Die Twist-/Drallratenabhaengigkeit ist bereits vollstaendig in
-         sgForSD enthalten; die explizite s-Division faellt weg. */
-      var magA = (flags.noMagnus ? 0 : K_MAGNUS)
-        * (0.5 * rho * vRel * vRel) * (Math.PI * diamM * diamM / 4)
-        / (massKg * sgForSD);
-      /* Richtung: senkrecht zu v_rel in der Ebene (v_rel × spin-Achse)-nah,
-         d.h. seitlich zur Bahn: Hauptanteil z, Gegenkomponente y durch
-         Bahnneigung. Einheitsvektor quer = (0, rvz, -rvy)/q mit q=sqrt(rvy²+rvz²),
-         normiert; bei Rechtdrall (twistDir>0) nach rechts (+z). */
-      /* Bei flacher Bahn (rvy, rvz << rvx) ist die Quer-Ebene ~ (y,z):
-         y-Anteil vernachlässigbar, Drift praktisch rein seitlich (+z). */
-      /* BUGFIX Matrix-Round: Der Einheitsvektor wurde ueber
-         q=sqrt(rvy^2+rvz^2) normiert; im Startpunkt (rvy=rvz=0) griff der
-         Fallback (qy=0,qz=1), waehrend das Vorzeichen separat aus twistDir
-         kam — Linksdrall driftete dadurch gleich gross, aber verkehrt, und
-         die Drift akkumulierte fehlerhaft. Richtung ist per Definition die
-         seitliche Achse (+z = rechts); das Vorzeichen traegt nur sgn. */
-      var sgn = twistDir >= 0 ? 1 : -1;
-      var qy = 0, qz = 1;
-
-      out[0] = vx;
-      out[1] = vy;
-      out[2] = vz;
-      out[3] = -dragK * vRel * rvx;
-      out[4] = -dragK * vRel * rvy - G_Y
-               + (flags.noCoriolis ? 0 :
-                  2 * OMEGA_EARTH * (vz * sinLat - (vx * cosAz + vz * sinAz) * cosLat))
-               - sgn * magA * qy;   // Down-Range-Komponente (Standard-MPM-Vorzeichen)
-      out[5] = -dragK * vRel * rvz
-               - (flags.noCoriolis ? 0 : 2 * OMEGA_EARTH * vx * sinLat)
-               + sgn * magA * qz;
-      /* Rollzustand (4. DOF) wird weiter integriert: φ(t) = ∫ ω_s dt.
-         Er dokumentiert den Spin für spätere Auswertung (z.B. Überlagerung
-         mit Wind-Perturbation); die gemittelte Spin-Drift steckt oben. */
-      out[6] = twistDir * omegaSpin0 * Math.pow(Math.max(vRel / v0, 0.05), 0.667);
-      return out;
+      return v;
     }
 
-    var d1 = new Array(7), d2 = new Array(7), d3 = new Array(7), d4 = new Array(7);
-    var tmp = new Array(7);
-    function rk4Step(s, h) {
-      deriv(s, d1);
-      for (var i = 0; i < 7; i++) tmp[i] = s[i] + 0.5 * h * d1[i];
-      deriv(tmp, d2);
-      for (i = 0; i < 7; i++) tmp[i] = s[i] + 0.5 * h * d2[i];
-      deriv(tmp, d3);
-      for (i = 0; i < 7; i++) tmp[i] = s[i] + h * d3[i];
-      deriv(tmp, d4);
-      for (i = 0; i < 7; i++) s[i] += (h / 6) * (d1[i] + 2 * d2[i] + 2 * d3[i] + d4[i]);
+    var v0Ms           = requireNumber('v0Ms');
+    var bc             = requireNumber('bc');
+    var weightGr       = requireNumber('weightGr');
+    var diameterIn     = requireNumber('diameterIn');
+    var twistIn        = requireNumber('twistIn');
+    var latitudeDeg    = requireNumber('latitudeDeg');
+    var azimuthDeg     = requireNumber('azimuthDeg');
+    var inclDeg        = requireNumber('inclDeg');
+    var tempC          = requireNumber('tempC');
+    var pressureHpa    = requireNumber('pressureHpa');
+    var humidity       = requireNumber('humidity');
+    var altitudeM      = requireNumber('altitudeM');
+    var windSpeedMs    = requireNumber('windSpeedMs');
+    var windDirDeg     = requireNumber('windDirDeg');
+    var zeroDistanceM  = requireNumber('zeroDistanceM');
+    var sightHeightIn  = requireNumber('sightHeightIn');
+
+    var bcForm = inputs.bcForm;
+    if (bcForm !== 'g1' && bcForm !== 'g7') {
+      errors.push("solve4DOF: Pflichtfeld inputs.bcForm muss 'g1' oder 'g7' sein");
     }
 
-    /* Adaptive Schrittwahl: grob bei hohen Mach-Zahlen, fein im transsonischen
-       Bereich (dort ist die Cd-Tabelle am steilsten). RK4 konvergiert mit
-       Ordnung 4; diese h-Staffelung hält den lokalen Fehler < 1 mm. */
-    function stepFor(mach, vRel) {
-      var base = Math.min(0.004, Math.max(0.0004, 0.02 / Math.max(vRel, 50)));
-      if (mach >= TRANS_MACH_LO && mach <= TRANS_MACH_HI) return base * 0.25;
-      if (mach > 2) return base * 2;
-      return base;
+    /* bulletLengthIn: Pflichtfeld für SG. Fehlt es -> sg=null + Warnung.
+       Keine Schätzung, kein stiller Fallback. */
+    var bulletLengthIn = inputs.bulletLengthIn;
+    var bulletLengthProvided = typeof bulletLengthIn === 'number' &&
+      isFinite(bulletLengthIn) && bulletLengthIn > 0;
+    if (!bulletLengthProvided && bulletLengthIn !== undefined && bulletLengthIn !== null) {
+      errors.push('solve4DOF: inputs.bulletLengthIn muss eine endliche Zahl > 0 sein');
     }
 
-    /* --- Drop-Konvention: line-of-sight (Punkt 1, Schritt 1) -------------
-       KEIN numerischer Root-Solver im Drop-Pfad. Es wird genau EINE
-       Trajektorie mit theta = 0 in BAHNKOORDINATEN zur VISIERLINIE
-       integriert: Start y(0) = -sightM (Geschossoberkante h unter der
-       Visierlinie — JBM-Konvention "bullet starts below the sightline at
-       zero range"), Schwerkraft g_y = GRAVITY*cos(alpha), alpha = atan(h/Z)
-       (Neigung der Visierlinie gegen die Horizontale; bei inclDeg kommt die
-       Zielneigung hinzu). Drop relativ zur Visierlinie:
-           drop_LOS(d) = (-sightM + tan(alpha_s)*d) - y_bahn(d)
-       mit alpha_s = 0 in Bahnkoordinaten (Visierlinie = x-Achse):
-           drop_LOS(d) = -sightM - y_bahn(d)      [m, positiv = unten]
-       => drop_LOS(Z) = 0 exakt per Konstruktion (y_bahn(Z) = -h + ... und
-       Kompensation ueber den Neigungsanteil der Schwerkraft in Bahn-
-       koordinaten ist analytisch, kein Iterieren).
-       sightHeightIn wird real verwendet: h geht direkt in drop_LOS ein
-       (R3 h=0 != R1 h=4 cm um exakt h ueber die ganze Bahn). */
-    var inclRad = inclDeg * DEG;
-    /* Visierlinienneigung gegen die Horizontale: Zielneigung plus
-       Einschiessgeometrie alpha_Z = atan(h/Z) (JBM-Konvention). */
-    var losRad = inclRad + ((zeroM !== null && zeroM > 0)
-      ? Math.atan(sightM / zeroM) : 0);
-    var hasZero = (zeroM !== null && zeroM > 0);
-
-    /* --- Fix A (Geometrie): exakte Visierlinien-Kippung -------------------
-       Alt: Integration in Visierlinienkoordinaten (Start y=-h, x-Achse =
-       Visierlinie), drop = -y. Damit war drop_LOS(Z) != 0 (gemessen 8.57 cm
-       @ Z=100 m) und sightHeight wirkte nur als additiver Offset.
-       Neu: Integration in HORIZONTkoordinaten (Start y=0). Abfeuervinkel
-           theta0 = alpha_s + g*Z/(2*v_horiz^2),  alpha_s = atan(h/Z) + incl
-       (flache Naeherung des ballistischen Korrekturwinkels — KEIN
-       Root-Solver). Drop relativ zur Visierlinie aus der geloesten Bahn:
-           s = (y(Z) - h)/Z                       [Visierliniensteigung]
-           drop_LOS(d) = h + s*d - y(d)           [m, positiv = unter LOS]
-       => drop_LOS(Z) = h + (y(Z)-h) - y(Z) = 0 EXAKT per Konstruktion.
-       h steht in beiden Termen (in s UND im Vorspann h), nicht nachtraeglich
-       additiv. Gate R1(h=4) - R3(h=0) @800 m = h*(1-d/Z) = -28 cm. */
-    var alphaS = losRad;
-    var vHoriz = v0 * Math.cos(inclRad);
-    var deltaKorr = (hasZero && vHoriz > 0)
-      ? GRAVITY * zeroM / (2 * vHoriz * vHoriz) : 0; // rad
-    var theta0 = alphaS + deltaKorr;
-
-    function runTrajectoryLOS() {
-      G_Y = GRAVITY;   // Horizontkoordinaten: volle Schwerkraft auf y
-      var st = [0, 0, 0, v0 * Math.cos(theta0), v0 * Math.sin(theta0), 0, 0];
-      var traj = [];
-      var t = 0, nextSample = stepM, reached = 0, guard = 0;
-      while (st[0] < maxM && t < MAX_TIME && guard++ < 200000) {
-        var vx = st[3], vy = st[4], vz = st[5];
-        var rvx = vx - wX, rvy = vy - wY, rvz = vz - wZ;
-        var vRel = Math.sqrt(rvx * rvx + rvy * rvy + rvz * rvz);
-        if (vRel < MIN_SPEED) break;
-        var hh = stepFor(vRel / soundMs, vRel);
-        rk4Step(st, hh);
-        t += hh;
-        if (st[1] < -150) break; // >150 m unter Muendigungshoehe: unplausibel
-        while (nextSample <= maxM + 1e-9 && st[0] >= nextSample) {
-          traj.push({ x: st[0], y: st[1], z: st[2], t: t,
-                      v: Math.sqrt(st[3] * st[3] + st[4] * st[4] + st[5] * st[5]) });
-          nextSample += stepM;
-        }
-        reached = st[0];
-      }
-      return { traj: traj, reached: reached };
+    if (v0Ms !== null && v0Ms <= 0) errors.push('solve4DOF: v0Ms > 0 erforderlich');
+    if (bc !== null && bc <= 0) errors.push('solve4DOF: bc > 0 erforderlich');
+    if (weightGr !== null && weightGr <= 0) errors.push('solve4DOF: weightGr > 0 erforderlich');
+    if (diameterIn !== null && diameterIn <= 0) errors.push('solve4DOF: diameterIn > 0 erforderlich');
+    if (humidity !== null && (humidity < 0 || humidity > 1)) {
+      errors.push('solve4DOF: humidity muss in [0,1] liegen');
+    }
+    if (zeroDistanceM !== null && zeroDistanceM <= 0) {
+      errors.push('solve4DOF: zeroDistanceM > 0 erforderlich');
     }
 
-    var finalRun = runTrajectoryLOS();
-
-    function interpAt(run, dist) {
-      if (dist <= 0) return { y: 0, z: 0, t: 0, v: v0 };
-      var prev = { x: 0, y: 0, z: 0, t: 0, v: v0 };
-      for (var i = 0; i < run.traj.length; i++) {
-        var p = run.traj[i];
-        if (p.x >= dist) {
-          var f = (dist - prev.x) / ((p.x - prev.x) || 1e-9);
-          return { y: prev.y + f * (p.y - prev.y), z: prev.z + f * (p.z - prev.z),
-                   t: prev.t + f * (p.t - prev.t), v: prev.v + f * (p.v - prev.v) };
-        }
-        prev = p;
-      }
-      if (run.reached >= dist - stepM * 0.6 && run.traj.length) {
-        var L = run.traj[run.traj.length - 1];
-        return { y: L.y, z: L.z, t: L.t, v: L.v };
-      }
-      return null;
+    var stepM = (inputs.stepM !== undefined && inputs.stepM !== null) ? inputs.stepM : 50;
+    var maxDistanceM = (inputs.maxDistanceM !== undefined && inputs.maxDistanceM !== null)
+      ? inputs.maxDistanceM : 1000;
+    if (typeof stepM !== 'number' || !isFinite(stepM) || stepM <= 0) {
+      errors.push('solve4DOF: stepM > 0 erforderlich');
+    }
+    if (typeof maxDistanceM !== 'number' || !isFinite(maxDistanceM) || maxDistanceM <= 0) {
+      errors.push('solve4DOF: maxDistanceM > 0 erforderlich');
     }
 
-    /* Fix A: Steigung der Visierlinie aus der geloesten Bahn.
-       s = (y(Z) - h)/Z ; ohne Zero s = 0 (Visierlinie = Horizont). */
-    var sightSlope = 0;
-    if (hasZero) {
-      var yZ = interpAt(finalRun, zeroM);
-      sightSlope = yZ ? (yZ.y - sightM) / zeroM : Math.tan(alphaS);
+    if (errors.length > 0) return { ok: false, errors: errors, warnings: [] };
+
+    /* Feature-Schalter explizit pro Lauf, keine globalen Flags. */
+    function flag(name) {
+      return (inputs[name] !== undefined && inputs[name] !== null) ? !!inputs[name] : true;
     }
-
-    var zeroFound = !hasZero || interpAt(finalRun, zeroM) !== null;
-
-    var samples = [];
-    for (var d = 0; d <= maxM + 1e-9; d += stepM) {
-      var pt = interpAt(finalRun, d);
-      if (!pt && d > 0) break;
-      if (!pt) pt = { y: 0, z: 0, t: 0, v: v0 };
-      /* Fix A: drop_LOS(d) = h + s*d - y(d) ; positiv = unter Visierlinie. */
-      var dropCm = (sightM + sightSlope * d - pt.y) * 100;
-      samples.push({
-        distance: d,
-        drop: round(dropCm, 2),
-        windage: round(pt.z * 100, 2),
-        velocity: round(pt.v, 2),
-        time: round(pt.t, 4),
-        mach: round(pt.v / soundMs, 3)
-      });
-    }
-    var theta = theta0;
-
-
+    var flags = {
+      transsonic: flag('transsonic'),
+      coriolis:   flag('coriolis'),
+      eotvos:     flag('eotvos'),
+      magnus:     flag('magnus')
+    };
 
     var warnings = [];
-    if (sgWarn) warnings.push('SG ' + round(sg, 2) + ' < ' + SG_WARN_LIMIT + ': geringe gyroskopische Stabilitaet');
-    if (!miller) warnings.push('Sg unbekannt: Geschosslaenge fehlt — Stabilitaetspruefung nicht moeglich');
-    if (finalRun.reached < maxM) warnings.push('Bahn endet vor ' + maxM + ' m (nur ' + Math.round(finalRun.reached) + ' m berechnet)');
-    if (zeroM !== null && !zeroFound) warnings.push('Zero-Winkel nicht loesbar — Drop relativ zur Rohrachse');
+    var atmo = computeAtmosphere(tempC, pressureHpa, humidity, altitudeM);
 
-    var tEnd = (typeof performance !== 'undefined' && performance.now)
-      ? performance.now() : Date.now();
+    /* SG nur aus echter Geschosslänge. */
+    var sg = null;
+    if (bulletLengthProvided) {
+      if (twistIn === 0) {
+        warnings.push('SG nicht berechenbar: twistIn = 0 (Miller Twist Rule)');
+      } else {
+        sg = millerStability(weightGr, diameterIn, bulletLengthIn, twistIn, v0Ms, altitudeM);
+        if (!isFinite(sg) || sg <= 0) sg = null;
+      }
+    } else {
+      warnings.push('Pflichtfeld bulletLengthIn fehlt: SG nicht berechenbar ' +
+        '(Miller Twist Rule), sg = null');
+    }
+    if (sg !== null && sg < 1.3) {
+      warnings.push('Gyroskopische Stabilitaet kritisch: SG = ' + sg.toFixed(2) +
+        ' < 1.3 (Miller Twist Rule)');
+    }
+
+    var magnusActive = flags.magnus && sg !== null;
+    if (flags.magnus && sg === null) {
+      warnings.push('Spin Drift deaktiviert: SG nicht verfuegbar ' +
+        '(bulletLengthIn fehlt) — Deltas bleiben 0');
+    }
+
+    /* Geometrie */
+    var h = sightHeightIn * IN_TO_M;
+    var Z = zeroDistanceM;
+    var incl = inclDeg * Math.PI / 180;
+    var gx = -G0 * Math.sin(incl);        // Gravitation im gekippten Frame
+    var gy = -G0 * Math.cos(incl);
+
+    /* Wind: AUS windDirDeg wehend, RELATIV zur Schusslinie.
+       0 = Gegenwind, 90 = aus Rechts, 180 = Rückenwind, 270 = aus Links. */
+    var wd = windDirDeg * Math.PI / 180;
+    var windX = -windSpeedMs * Math.cos(wd);
+    var windZ = -windSpeedMs * Math.sin(wd);
+
+    /* Coriolis: voller Vektor -2*Omega x v im Schützen-Frame.
+       Omega_y = Omega*sin(phi)          (vertikal)
+       Omega_x = Omega*cos(phi)*cos(az)  (horizontal, Nord-Anteil längs)
+       Omega_z = -Omega*cos(phi)*sin(az)
+       Der Vertikalanteil -2(Omega x v)_y = 2*Omega*cos(phi)*v_east ist der
+       Eötvös-Term: eigener Schalter, eigenes Feld, keine Doppelzählung. */
+    var latRad = latitudeDeg * Math.PI / 180;
+    var azRad = azimuthDeg * Math.PI / 180;
+    var sinAz = Math.sin(azRad), cosAz = Math.cos(azRad);
+    var cosLat = Math.cos(latRad);
+    var omX = OMEGA_EARTH * cosLat * cosAz;
+    var omY = OMEGA_EARTH * Math.sin(latRad);
+    var omZ = -OMEGA_EARTH * cosLat * sinAz;
+    var eotCoef = 2 * OMEGA_EARTH * cosLat;
+    var twistSign = twistIn > 0 ? 1 : -1;
+
+    var rho = atmo.rho;
+    var aSound = atmo.soundSpeed;
+
+    /* ------------------------------ Widerstand: EINE Stelle, eine Wahrheit
+       a_drag = -k * v_rel  mit  k = (pi/8)*rho*Cd(M)*|v_rel| / (BC_eff*703.0696) */
+    function dragFactor(vrSpeed, mach) {
+      var cd = cdLookup(bcForm, mach);
+      var bcEff = bc;
+      if (flags.transsonic) bcEff *= transonicBcFactor(mach);
+      return (Math.PI / 8) * rho * cd * vrSpeed * DRAG_NORM / (bcEff * LBIN2_TO_KG_M2);
+    }
+
+    /* Beschleunigungen + Effekt-Anteile. Alle Anteile werden an jeder der
+       vier RK4-Stufen neu ausgewertet (echtes RK4, kein eingefrorenes k). */
+    function accelerations(vx, vy, vz) {
+      var vrx = vx - windX, vry = vy, vrz = vz - windZ;
+      var vrSpeed = Math.sqrt(vrx * vrx + vry * vry + vrz * vrz);
+      var mach = vrSpeed / aSound;
+      var k = dragFactor(vrSpeed, mach);
+
+      var ax = -k * vrx + gx;
+      var ay = -k * vry + gy;
+      var az = -k * vrz;
+
+      var corZ = 0, eotY = 0;
+
+      if (flags.coriolis) {
+        var corX = -2 * omY * vz + 2 * omZ * vy;
+        corZ = 2 * omY * vx - 2 * omX * vy;
+        ax += corX;
+        az += corZ;
+      }
+      if (flags.eotvos) {
+        var vEast = vx * sinAz + vz * cosAz;
+        eotY = eotCoef * vEast;
+        ay += eotY;
+      }
+
+      return { ax: ax, ay: ay, az: az, k: k, corZ: corZ, eotY: eotY };
+    }
+
+    /* --------------------------------------------------- RK4-Integration */
+    var x = 0, y = 0, z = 0, vx = v0Ms, vy = 0, vz = 0, t = 0;
+    var steps = 0;
+
+    /* Effekt-Kanäle: drag-gekoppelte Perturbation, Start aus Ruhe. */
+    var corVZ = 0, corDZ = 0;
+    var eotVY = 0, eotDY = 0;
+
+    var track = [{ t: 0, x: 0, y: 0, z: 0, vx: v0Ms, vy: 0, vz: 0, corDZ: 0, eotDY: 0 }];
+    var endX = Math.max(maxDistanceM, Z);
+
+    while (x < endX && t < MAX_TIME_S && steps < MAX_STEPS) {
+      var s1 = accelerations(vx, vy, vz);
+      var s2 = accelerations(vx + s1.ax * DT / 2, vy + s1.ay * DT / 2, vz + s1.az * DT / 2);
+      var s3 = accelerations(vx + s2.ax * DT / 2, vy + s2.ay * DT / 2, vz + s2.az * DT / 2);
+      var s4 = accelerations(vx + s3.ax * DT, vy + s3.ay * DT, vz + s3.az * DT);
+
+      var nvx = vx + DT / 6 * (s1.ax + 2 * s2.ax + 2 * s3.ax + s4.ax);
+      var nvy = vy + DT / 6 * (s1.ay + 2 * s2.ay + 2 * s3.ay + s4.ay);
+      var nvz = vz + DT / 6 * (s1.az + 2 * s2.az + 2 * s3.az + s4.az);
+      var nx = x + vx * DT + DT * DT / 6 * (s1.ax + s2.ax + s3.ax);
+      var ny = y + vy * DT + DT * DT / 6 * (s1.ay + s2.ay + s3.ay);
+      var nz = z + vz * DT + DT * DT / 6 * (s1.az + s2.az + s3.az);
+      var nt = t + DT;
+
+      /* Kanal-ODE delta'' = a_effekt - k*delta' mit denselben Stufen/k-Werten. */
+      if (flags.coriolis) {
+        var cg1 = s1.corZ - s1.k * corVZ;
+        var cv2 = corVZ + DT / 2 * cg1;
+        var cg2 = s2.corZ - s2.k * cv2;
+        var cv3 = corVZ + DT / 2 * cg2;
+        var cg3 = s3.corZ - s3.k * cv3;
+        var cv4 = corVZ + DT * cg3;
+        var cg4 = s4.corZ - s4.k * cv4;
+        corDZ += DT * corVZ + DT * DT / 6 * (cg1 + cg2 + cg3);
+        corVZ += DT / 6 * (cg1 + 2 * cg2 + 2 * cg3 + cg4);
+      }
+      if (flags.eotvos) {
+        var eg1 = s1.eotY - s1.k * eotVY;
+        var ev2 = eotVY + DT / 2 * eg1;
+        var eg2 = s2.eotY - s2.k * ev2;
+        var ev3 = eotVY + DT / 2 * eg2;
+        var eg3 = s3.eotY - s3.k * ev3;
+        var ev4 = eotVY + DT * eg3;
+        var eg4 = s4.eotY - s4.k * ev4;
+        eotDY += DT * eotVY + DT * DT / 6 * (eg1 + eg2 + eg3);
+        eotVY += DT / 6 * (eg1 + 2 * eg2 + 2 * eg3 + eg4);
+      }
+
+      track.push({ t: nt, x: nx, y: ny, z: nz, vx: nvx, vy: nvy, vz: nvz,
+                   corDZ: corDZ, eotDY: eotDY });
+
+      x = nx; y = ny; z = nz; vx = nvx; vy = nvy; vz = nvz; t = nt;
+      steps++;
+      if (vx <= MIN_VX) break;
+    }
+
+    var reachedM = track[track.length - 1].x;
+
+    /* Abbruch vor maxDistanceM -> Warnung mit Grund und reachedM. */
+    if (reachedM < endX - 1e-9) {
+      var reason;
+      if (t >= MAX_TIME_S) reason = 'Zeitlimit ' + MAX_TIME_S + ' s erreicht';
+      else if (steps >= MAX_STEPS) reason = 'Schrittlimit ' + MAX_STEPS + ' erreicht';
+      else reason = 'vx <= ' + MIN_VX + ' m/s';
+      warnings.push('Trajektorie vor maxDistanceM abgebrochen: reachedM=' +
+        reachedM.toFixed(1) + ' m (' + reason +
+        '); Samples jenseits von reachedM sind null');
+    }
+
+    /* Einschießen jenseits der erreichbaren Bahn ist unmöglich. */
+    if (reachedM < Z - 1e-9) {
+      return {
+        ok: false,
+        errors: ['zeroDistanceM=' + Z + ' m nicht erreichbar: Bahn endet bei ' +
+          'reachedM=' + reachedM.toFixed(1) + ' m'],
+        warnings: warnings,
+        reachedM: reachedM
+      };
+    }
+
+    /* Binäre Interpolation; jenseits der Bahn null (nichts erfinden). */
+    function stateAt(d) {
+      var n = track.length;
+      if (d <= 0) return track[0];
+      if (d > track[n - 1].x) return null;
+      var lo = 0, hi = n - 1;
+      while (hi - lo > 1) {
+        var mid = (lo + hi) >> 1;
+        if (track[mid].x <= d) lo = mid; else hi = mid;
+      }
+      var p0 = track[lo], p1 = track[hi];
+      var f = (d - p0.x) / (p1.x - p0.x);
+      function l(a, b) { return a + (b - a) * f; }
+      return {
+        t: l(p0.t, p1.t), x: d,
+        y: l(p0.y, p1.y), z: l(p0.z, p1.z),
+        vx: l(p0.vx, p1.vx), vy: l(p0.vy, p1.vy), vz: l(p0.vz, p1.vz),
+        corDZ: l(p0.corDZ, p1.corDZ), eotDY: l(p0.eotDY, p1.eotDY)
+      };
+    }
+
+    /* Spin Drift: Litz-geschlossene Ablage auf derselben Bahn (M1, Weg A).
+       Guard gegen sg=null — der Koeffizient wird nur bei aktivem Magnus
+       gebildet, damit kein sinnloser Zwischenwert entsteht. */
+    var litzCm = magnusActive ? 100 * IN_TO_M * K_MAGNUS * (sg + 1.2) : 0;
+    function driftCmAt(td) {
+      if (!magnusActive) return 0;
+      return twistSign * litzCm * Math.pow(td, LITZ_EXP);
+    }
+
+    var yZero = stateAt(Z).y;
+    var sightSlope = (yZero - h) / Z;
+
+    /* Stützstellen: letzte liegt IMMER bei maxDistanceM (auch bei nicht-teilendem stepM). */
+    var distances = [];
+    var nSteps = Math.floor(maxDistanceM / stepM + 1e-9);
+    for (var iD = 0; iD <= nSteps; iD++) distances.push(iD * stepM);
+    if (distances[distances.length - 1] < maxDistanceM - 1e-9) distances.push(maxDistanceM);
+
+    var samples = [];
+    for (var iS = 0; iS < distances.length; iS++) {
+      var d = distances[iS];
+      var s = stateAt(d);
+      if (s === null) {
+        samples.push({
+          distance: d, v: null, time: null, dropCm: null, windageCm: null,
+          mach: null, coriolisCm: null, eotvosCm: null,
+          spinDriftCm: null, magnusCm: null
+        });
+        continue;
+      }
+      var speed = Math.sqrt(s.vx * s.vx + s.vy * s.vy + s.vz * s.vz);
+      var driftCm = driftCmAt(s.t);
+      samples.push({
+        distance: d,
+        v: speed,
+        time: s.t,
+        dropCm: (h + sightSlope * d - s.y) * 100,
+        windageCm: s.z * 100 + driftCm,
+        mach: speed / aSound,
+        coriolisCm: s.corDZ * 100,
+        eotvosCm: s.eotDY * 100,
+        spinDriftCm: driftCm,
+        magnusCm: driftCm
+      });
+    }
 
     return {
       ok: true,
-      model: '4dof-modified-point-mass',
-      bcForm: bcForm,
-      warnings: warnings,
-      sg: sg !== null ? round(sg, 3) : null,
-      sgWarn: sgWarn,
-      atmo: { rho: round(rho, 5), speedOfSoundMs: round(soundMs, 2), tempC: atmo.tempC },
-      muzzleTwistRateRadS: round(omegaSpin0, 1),
-      zeroAngleMoa: round(theta / DEG * 60, 4),
-      reachedM: round(finalRun.reached, 1),
       samples: samples,
-      computeTimeMs: round(tEnd - tStart, 1)
+      zeroAngleMoa: 0,          // per Konstruktion der LOS-Konvention
+      sg: sg,
+      atmo: { rho: atmo.rho, soundSpeed: atmo.soundSpeed, pressure: atmo.pressure },
+      reachedM: reachedM,
+      warnings: warnings
     };
   }
 
-  function round(v, digits) {
-    if (v === null || !isFinite(v)) return null;
-    var f = Math.pow(10, digits);
-    return Math.round(v * f) / f;
-  }
-
-  /* --------------------------------------------------------------------------
-   * Öffentliche API (Browser + Node-kompatibel für Tests)
-   * ------------------------------------------------------------------------*/
-  var api = {
-    VERSION: '1.2.0',
+  return {
     solve4DOF: solve4DOF,
-    bcEffective: bcEffective,
-    SG_WARN_LIMIT: SG_WARN_LIMIT,
-    TRANS_MACH_LO: TRANS_MACH_LO,
-    TRANS_MACH_HI: TRANS_MACH_HI
+    computeAtmosphere: computeAtmosphere,
+    transonicBcFactor: transonicBcFactor,
+    millerStability: millerStability,
+    constants: {
+      DRAG_NORM: DRAG_NORM,
+      K_MAGNUS: K_MAGNUS,
+      LITZ_EXP: LITZ_EXP,
+      OMEGA_EARTH: OMEGA_EARTH,
+      G0: G0,
+      LBIN2_TO_KG_M2: LBIN2_TO_KG_M2,
+      MAX_TIME_S: MAX_TIME_S,
+      MAX_STEPS: MAX_STEPS,
+      DT: DT,
+      TRANSONIC_MACH_LO: TRANSONIC_MACH_LO,
+      TRANSONIC_MACH_HI: TRANSONIC_MACH_HI,
+      TRANSONIC_BC_DEPTH: TRANSONIC_BC_DEPTH
+    },
+    version: '2.1.0'
   };
-
-  if (typeof window !== 'undefined') window.Ballistics4DOF = api;
-  if (typeof module !== 'undefined' && module.exports) module.exports = api;
-})();
+}));

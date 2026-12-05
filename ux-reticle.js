@@ -1,89 +1,104 @@
 /* ============================================================================
-   ux-reticle.js — Zielfernrohr-Simulation / Holdover v1.1.0
+   ux-reticle.js — Zielfernrohr-Simulation / Holdover v2.0.0
    ----------------------------------------------------------------------------
    - Blick durchs ZF: Szene + Ziel-Silhouette + Absehen + Haltepunkt-Marker.
-   - Absehen: Mil-Dot, MOA, Horus, Tremor3, G2C (4er-Absehen).
+   - Absehen: Mil-Dot, MOA, Horus, Tremor3, G2C.
    - FFP/SFP: FFP skaliert das Absehen mit der Vergrößerung, SFP hält es konstant
-     (Kalibrierung bei 10x) – der Lerneffekt wird sofort sichtbar.
-   - Modus Hold: amber Haltepunkt + grüner Treffpunkt-Offset; Modus Dial: Lösung
-     ist eingedialt, Treffpunkt liegt im Zentrum.
-   - Controls dauerhaft sichtbar: Absehen, Zoom, FFP/SFP, Distanz, Ziel, Höhe,
-     Modus, Wind, Beleuchtung, Sway, Export, Reset.
-   Kopplung nur über DOM (Tabelle lesen + Events), keine App-Interna.
+     (Kalibrierung bei 10x).
+   - Modus Hold: amber Haltepunkt + grüner Treffpunkt; Modus Dial: eingedialt.
+
+   DATENQUELLE (neu in v2.0.0):
+   Liest window.SniperData (app.js v2.1). Kein DOM-Parsing der Tabelle mehr.
+   Dadurch: rohe metrische Werte (Imperial-Fehler behoben), eindeutige Zuordnung
+   berechnet vs. Hersteller, unabhängig von Spaltenposition.
+
+   VORZEICHEN (wie die 4DOF-Engine, kein Math.abs mehr):
+     dropCm    positiv = Treffpunkt UNTER der Visierlinie
+     windageCm positiv = Abdrift nach RECHTS
+   Canvas-Y wächst nach unten, daher:
+     impactY = cy + dropMil*ppm   (positiv = tief = unten)
+     holdY   = cy - dropMil*ppm   (Haltepunkt oben, um höher zu treffen)
+   Vor der Zero-Distanz ist drop negativ (Geschoss über der Visierlinie) —
+   dann liegt der Treffpunkt korrekt OBEN und der Haltepunkt UNTEN.
+
+   Klicks: Höhe positiv = Turm HOCH; Seite negativ = Turm LINKS.
+   Benoetigt: app.js v2.1 (window.SniperData).
    ========================================================================== */
 (function () {
   'use strict';
   if (window.__sniperReticleMounted) return;
   window.__sniperReticleMounted = true;
 
-  var KEY = 'sniperReticle.v1';
-  var DEF = { ret: 'mildot', mag: 10, ffp: true, dist: 0, target: 'ipsc', hCm: 45, mode: 'hold', wind: true, illum: true, sway: false, sceneOffsetMil: 0 };
+  var KEY = 'sniperReticle.v2';
+  var MIL_PER_MOA = 0.2908882086657216;
+  var DEF = { ret: 'mildot', mag: 10, ffp: true, dist: 0, target: 'ipsc', hCm: 45,
+              mode: 'hold', wind: true, illum: true, sway: false, sceneOffsetMil: 0 };
   var S = JSON.parse(JSON.stringify(DEF));
-  try { var p = JSON.parse(localStorage.getItem(KEY) || '{}'); for (var k in DEF) if (p[k] !== undefined) S[k] = p[k]; } catch (e) {}
+  try {
+    var p = JSON.parse(localStorage.getItem(KEY) || localStorage.getItem('sniperReticle.v1') || '{}');
+    for (var k in DEF) if (p[k] !== undefined) S[k] = p[k];
+  } catch (e) {}
   function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
+
   function DE() { return (document.documentElement.lang || 'de').toLowerCase().indexOf('de') === 0; }
   function L(a, b) { return DE() ? a : b; }
   function cssVar(n, f) { var v = getComputedStyle(document.documentElement).getPropertyValue(n).trim(); return v || f; }
   function num(v) { var n = parseFloat(String(v == null ? '' : v).replace(',', '.')); return isFinite(n) ? n : null; }
-  function cellNum(td) {
-    if (!td) return null;
-    var node = td.childNodes[0];
-    var txt = (node && node.nodeType === 3 ? node.textContent : td.textContent) || '';
-    return num(txt.replace(/[^0-9.+\-]/g, ''));
+  function isImp() { return !!(window.SniperData && window.SniperData.units === 'imperial'); }
+  function dispDist(m) { return isImp() ? m / 0.9144 : m; }
+  function distUnit() { return isImp() ? 'yd' : 'm'; }
+
+  /* Klickwert in MIL aus dem Setup — kein Text-Parsing, erkennt ¼ MOA korrekt. */
+  function clickMil() {
+    var d = window.SniperData;
+    if (!d) return 0.1;
+    return d.clickUnit === 'moa25' ? 0.25 * MIL_PER_MOA : 0.1;
   }
+
+  /* Zeilen aus SniperData: rohe metrische Werte, Vorzeichen bleibt erhalten. */
   function rows() {
-    var card = document.querySelector('.result-card');
-    if (!card) return [];
-    var t = card.querySelector('.table-block .data-table');
-    if (!t) return [];
-    var out = [], trs = t.querySelectorAll('tbody tr');
-    for (var i = 0; i < trs.length; i++) {
-      var td = trs[i].children, d = cellNum(td[0]), dr = cellNum(td[3]), wi = cellNum(td[5]);
-      /* Drop-Konvention: Die Tabelle notiert den Fall oft als Betrag (positiv).
-         Physikalisch zeigt dropCm nach unten. Wir normalisieren hier auf den
-         Betrag und stellen die korrekte Richtung erst im Renderer her
-         (impactY = cy + |drop|*ppm, holdY = cy - |drop|*ppm; Canvas-Y zeigt
-         nach unten). So liegt der grüne Treffpunkt bei jeder Distanz > 0
-         unterhalb des amber Haltepunkts – nie darüber. */
-      if (d !== null && dr !== null) out.push({ d: d, drop: Math.abs(dr), drift: wi || 0 });
+    var d = window.SniperData;
+    if (!d || !d.A || !Array.isArray(d.A.rows)) return [];
+    var out = [];
+    for (var i = 0; i < d.A.rows.length; i++) {
+      var r = d.A.rows[i];
+      if (r.unreachable) continue;
+      if (typeof r.dropCm !== 'number' || !isFinite(r.dropCm)) continue;
+      out.push({
+        d: r.d,
+        drop: r.dropCm,                                  // positiv = tief
+        drift: (typeof r.windageCm === 'number' && isFinite(r.windageCm)) ? r.windageCm : 0
+      });
     }
     return out;
   }
-  function clickMil() {
-    var sels = document.querySelectorAll('select[data-field]');
-    for (var i = 0; i < sels.length; i++) {
-      var lab = sels[i].closest('.field');
-      if (lab && /klickwert|click/i.test(lab.textContent)) {
-        var txt = sels[i].options[sels[i].selectedIndex] ? sels[i].options[sels[i].selectedIndex].textContent : '';
-        var m = txt.match(/(\d+\s*\/\s*\d+|\d+(?:[.,]\d+)?)\s*(MIL|MOA)/i);
-        if (m) {
-          var v = m[1].indexOf('/') >= 0 ? (function (f) { var a = f.split('/'); return parseFloat(a[0]) / parseFloat(a[1]); })(m[1].replace(/\s/g, '')) : parseFloat(m[1].replace(',', '.'));
-          if (isFinite(v) && v > 0) return /MOA/i.test(m[2]) ? v * 0.2908882086657216 : v;
-        }
-      }
-    }
-    return 0.1;
-  }
+
   function solution() {
     var rs = rows();
     if (!rs.length) return null;
-    if (!S.dist || !rs.some(function (r) { return r.d === S.dist; })) S.dist = rs[Math.min(3, rs.length - 1)].d;
+    var valid = rs.filter(function (r) { return r.d > 0; });
+    if (!valid.length) return null;
+    if (!S.dist || !valid.some(function (r) { return r.d === S.dist; })) {
+      S.dist = valid[Math.min(3, valid.length - 1)].d;
+    }
     var r = null;
-    for (var i = 0; i < rs.length; i++) if (rs[i].d === S.dist) r = rs[i];
-    if (!r || r.d <= 0) return null;
-    var dropMil = (r.drop * 10) / r.d;
-    var windMil = S.wind ? (r.drift * 10) / r.d : 0;
-    return { d: r.d, dropMil: dropMil, windMil: windMil, cm: clickMil() };
+    for (var i = 0; i < valid.length; i++) if (valid[i].d === S.dist) r = valid[i];
+    if (!r) return null;
+    return {
+      d: r.d,
+      dropMil: (r.drop * 10) / r.d,                      // cm/m -> mil, vorzeichenbehaftet
+      windMil: S.wind ? (r.drift * 10) / r.d : 0,
+      cm: clickMil()
+    };
   }
 
   var canvas = null, wrap = null, ro = null, raf = null;
 
   function mount() {
     if (document.getElementById('ux-reticle')) return;
-    var host = document.querySelector('.results-grid');
-    host = host ? host.parentElement : document.querySelector('.results');
-    if (!host || !document.querySelector('.result-card')) return;
-    var anchor = document.getElementById('ux-windage') || document.getElementById('ux-drop-chart') || host.querySelector('.results-grid') || host.lastElementChild;
+    var sec = document.getElementById('sec-calc');
+    if (!sec || !document.querySelector('.result-card')) return;
+
     var card = document.createElement('div');
     card.className = 'card';
     card.id = 'ux-reticle';
@@ -120,9 +135,10 @@
         '<div class="field"><span class="field-label">' + L('Aktionen', 'Actions') + '</span>' +
         '<div class="btn-row" style="margin:0"><button type="button" class="btn btn-small btn-primary" id="rt-export">PNG</button>' +
         '<button type="button" class="btn btn-small btn-ghost" id="rt-reset">Reset</button></div></div>' +
-      '</div>';
-    if (anchor && anchor.parentElement === host) anchor.insertAdjacentElement('afterend', card);
-    else host.appendChild(card);
+      '</div>' +
+      '<p class="hint">' + L('Konvention: Treffpunkt positiv = tief. Vor der Einschießdistanz liegt das Geschoss über der Visierlinie — dann zeigt der Haltepunkt nach unten.', 'Convention: positive impact = low. Before the zero distance the bullet is above the line of sight — the hold point then points downward.') + '</p>';
+
+    sec.appendChild(card);
 
     wrap = card.querySelector('#rt-wrap');
     canvas = card.querySelector('#rt-canvas');
@@ -161,7 +177,7 @@
     else if (id === 'rt-h') { S.hCm = Math.max(5, Math.min(300, num(v) || 45)); S.target = 'custom'; var ts = document.getElementById('rt-target'); if (ts) ts.value = 'custom'; }
     else if (id === 'rt-wind') S.wind = ev.target.checked;
     else if (id === 'rt-illum') S.illum = ev.target.checked;
-    else if (id === 'rt-sway') { S.sway = ev.target.checked; loop(); }
+    else if (id === 'rt-sway') { S.sway = ev.target.checked; save(); loop(); return; }
     else if (id === 'rt-offset') {
       S.sceneOffsetMil = Math.max(-10, Math.min(10, num(v) || 0));
       var ob = document.getElementById('rt-offv'); if (ob) ob.textContent = S.sceneOffsetMil.toFixed(1);
@@ -184,8 +200,11 @@
     card.querySelector('#rt-sfp').classList.toggle('active', !S.ffp);
     card.querySelector('#rt-hold').classList.toggle('active', S.mode === 'hold');
     card.querySelector('#rt-dial').classList.toggle('active', S.mode === 'dial');
-    var ds = card.querySelector('#rt-dist'), rs = rows();
-    var opts = rs.map(function (r) { return '<option value="' + r.d + '">' + r.d + ' m</option>'; }).join('');
+    var ds = card.querySelector('#rt-dist');
+    var rs = rows().filter(function (r) { return r.d > 0; });
+    var opts = rs.map(function (r) {
+      return '<option value="' + r.d + '">' + Math.round(dispDist(r.d)) + ' ' + distUnit() + '</option>';
+    }).join('');
     if (ds.innerHTML !== opts) ds.innerHTML = opts;
     ds.value = String(S.dist);
   }
@@ -214,28 +233,15 @@
 
     var sol = solution();
     var cx = W / 2, cy = H / 2, R = Math.min(W, H) / 2 - 4;
-    /* ppm-Kalibrierung (Batch 3, Task 1 – Zielgroessen-Pruefung):
-       Referenzversion: fovMil = 370 / mag -> ppm = 2R / (370/mag).
-       Kontrolle der Formel hMil = hCm * 10 / dist_m (korrekt):
-       IPSC 45 cm auf 150 m = 3 mil; bei 25x und 370-mil-FOV(1x) faellt das
-       Ziel mit 3/(370/25) ≈ 20 % der Bildhoehe ins Raster – exakt das
-       Akzeptanzkriterium. Ein kleinerer FOV-Wert (z.B. 18 mil) wuerde das
-       Ziel um den Faktor ~20 zu gross skalieren. Deshalb bleibt der
-       Kalibrierwert 370; die Zielhoehen-Formel selbst ist unveraendert. */
-    var FOV_MIL_1X = 370;
-    var fovMil = FOV_MIL_1X / S.mag;
+    var fovMil = 370 / S.mag;
     var ppm = (R * 2) / fovMil;
-    var retPPM = S.ffp ? ppm : (R * 2) / (FOV_MIL_1X / 10);
+    var retPPM = S.ffp ? ppm : (R * 2) / (370 / 10);
     var swayX = 0, swayY = 0;
     if (S.sway && t) {
       swayX = Math.sin(t / 900) * ppm * 0.22 + Math.sin(t / 311) * ppm * 0.06;
       swayY = Math.cos(t / 1150) * ppm * 0.18 + Math.sin(t / 477) * ppm * 0.05;
     }
 
-    /* Szenenversatz: >0 schiebt Boden/Horizont/Silhouette nach unten. Die
-       Marker (Hold/Impact) werden konsistent mit demselben Versatz gezeichnet,
-       damit der Abstand Hold->Impact exakt dropMil * ppm betraegt und der
-       grüne Punkt nie über dem amber Punkt liegt. */
     var offPx = (S.sceneOffsetMil || 0) * ppm;
     var groundY = cy + R * 0.35;
 
@@ -260,35 +266,22 @@
 
     ctx.translate(swayX, swayY);
 
-    /* Ziel-Silhouette, angular korrekt skaliert.
-       Aim-Punkt (IPSC: Mitte A-Zone) bleibt am Fadenkreuz-Zentrum (cx, cy);
-       der Szenenversatz (Szenenboden / Horizont) wird ueber sceneOffsetMil
-       vertikal verschoben, sodass die A-Zone auch bei grossen Distanzen und
-       hohem Drop im sichtbaren Bereich bleibt. */
+    /* Ziel-Silhouette, angular korrekt skaliert (sol.d ist immer Meter). */
     var hMil = sol ? (S.hCm * 10) / sol.d : (S.hCm * 10) / 300;
     var hPx = Math.max(3, hMil * ppm);
-    /* Silhouette folgt dem Szenenversatz: erhoehht man sceneOffsetMil, wandern
-       Boden/Horizont UND Ziel gemeinsam nach unten. Da der amber Haltepunkt
-       physikalisch OBEN (cy - dropMil*ppm) liegt, laesst sich die Szene so
-       stufenlos vertikal verschieben, ohne dass die Ballistik selbst
-       veraendert wird – der Haltepunkt bleibt bei hohen Distanzen im
-       sichtbaren Bereich der Silhouette. */
-    var aimY = cy + offPx;              // Aim-Punkt = Kreuz + Szenenversatz (konsistent zu Hold/Impact)
-    var topY = aimY - hPx * 0.55;       // Oberkante des Ziels
-    var baseY = topY + hPx;             // Unterkante des Ziels
+    var aimY = cy + offPx;
+    var topY = aimY - hPx * 0.55;
+    var baseY = topY + hPx;
     ctx.fillStyle = cssVar('--text-dim', '#9db0c3');
     ctx.strokeStyle = 'rgba(245,165,36,0.5)'; ctx.lineWidth = 1;
     if (S.target === 'hase') {
-      /* Hase: Aim-Punkt am Körperzentrum, proportional zur Höhe */
       ctx.beginPath(); ctx.ellipse(cx, aimY, hPx * 0.55, hPx * 0.35, 0, 0, Math.PI * 2); ctx.fill();
       ctx.beginPath(); ctx.ellipse(cx - hPx * 0.2, topY + hPx * 0.2, hPx * 0.09, hPx * 0.28, -0.2, 0, Math.PI * 2); ctx.fill();
       ctx.beginPath(); ctx.ellipse(cx + hPx * 0.12, topY + hPx * 0.2, hPx * 0.09, hPx * 0.28, 0.2, 0, Math.PI * 2); ctx.fill();
     } else if (S.target === 'ipsc' || S.target === 'brust' || S.target === 'custom') {
-      /* IPSC-Scheibe: Breite ~0.62 * Höhe, angeschrägte Schultern,
-         A-Zone-Mitte exakt auf aimY (= Kreuz), C-Zone, Kopf-Box. */
       var bw = hPx * 0.62, hw = bw / 2;
-      var sh = hPx * 0.14;                      // Schulter-Schräge
-      var headW = hPx * 0.2, headH = hPx * 0.17; // Kopf-Box oben
+      var sh = hPx * 0.14;
+      var headW = hPx * 0.2, headH = hPx * 0.17;
       ctx.beginPath();
       ctx.moveTo(cx - hw, topY + sh);
       ctx.lineTo(cx - headW, topY + headH);
@@ -299,21 +292,17 @@
       ctx.lineTo(cx + hw, baseY);
       ctx.lineTo(cx - hw, baseY);
       ctx.closePath(); ctx.fill(); ctx.stroke();
-      /* C-Zone (unterer Bereich der Scheibe) */
       ctx.strokeRect(cx - hw * 0.66, aimY + hPx * 0.1, hw * 1.32, hPx * 0.3);
-      /* A-Zone: Rechteck um den Aim-Punkt, Mitte auf aimY */
       var aw = hPx * 0.26, ah = hPx * 0.22;
       ctx.strokeRect(cx - aw, aimY - ah, aw * 2, ah * 2);
       ctx.fillStyle = 'rgba(245,165,36,0.35)';
       ctx.beginPath(); ctx.arc(cx, aimY, Math.max(1.5, hPx * 0.06), 0, Math.PI * 2); ctx.fill();
     } else {
-      /* Mann: schlank, Breite ~0.28 * Höhe, Kopf ~13% der Höhe (gesamte Figur inkl. Kopf).
-         Aim-Punkt (Brust) fest auf (cx, cy). */
-      var mw = hPx * 0.28, mhw = mw / 2;        // volle/halbe Schulterbreite
-      var headH = hPx * 0.13;                   // Kopfdurchmesser = 13% der Gesamthöhe
-      var kr = headH / 2;                       // Kopfradius
-      var headTop = topY;                       // Oberkante Kopf = Ziel-Oberkante
-      var shoulderY = headTop + headH;          // Schultern direkt unter dem Kopf
+      var mw = hPx * 0.28, mhw = mw / 2;
+      var mHeadH = hPx * 0.13;
+      var kr = mHeadH / 2;
+      var headTop = topY;
+      var shoulderY = headTop + mHeadH;
       ctx.beginPath(); ctx.arc(cx, headTop + kr, kr, 0, Math.PI * 2); ctx.fill();
       ctx.beginPath();
       ctx.moveTo(cx - mhw, shoulderY);
@@ -328,28 +317,18 @@
       ctx.closePath(); ctx.fill();
     }
 
-    /* Marker */
+    /* Marker — vorzeichenbehaftet, kein Math.abs.
+       dropMil > 0 (tief): Treffpunkt unten, Haltepunkt oben.
+       dropMil < 0 (hoch, vor der Zero): Treffpunkt oben, Haltepunkt unten. */
     if (sol) {
-      /* Vorzeichen-Konvention: dropCm in der Tabelle ist negativ (Treffpunkt
-         unter der Visierlinie); rows() normalisiert auf den Betrag. Canvas-Y
-         zeigt nach unten (Y+ = tiefer), daher wird der Drop-BETAG ADDIERT:
-           impactY = cy + |dropMil| * ppm   -> gruen liegt UNTEN (Schwerkraft)
-           holdY   = cy - |dropMil| * ppm   -> amber Haltepunkt liegt OBEN
-         (oberhalb des Zielpunkts, weil man tiefer ansetzt, um hoeher zu
-         treffen). Akzeptanzkriterium: bei jeder Distanz > 0 liegt der grüne
-         Punkt unterhalb (oder auf Höhe) des amber Punkts – nie darüber. */
-      var dropMag = Math.abs(sol.dropMil);
-      var ix = cx + sol.windMil * ppm, iy = cy + dropMag * ppm + offPx;
+      var ix = cx + sol.windMil * ppm, iy = cy + sol.dropMil * ppm + offPx;
       if (S.mode === 'dial') { ix = cx; iy = cy + offPx; }
 
-      /* Semantische Canvas-Labels: farbig unterlegte Text-Badges direkt
-         neben den Markern, damit Amber (Halten) und Gruen (Treff) auch ohne
-         Farbunterscheidung (z.B. Farbfehlsicht / Display) zuordenbar sind. */
       ctx.font = '700 9px ' + cssVar('--font-ui', 'sans-serif');
       function markerLabel(text, color, x, y) {
         var padX = 4, hgt = 13;
         var w = ctx.measureText(text).width + padX * 2;
-        var flip = (x + 12 + w) > (cx + R - 6);   // am rechten Rand nach links spiegeln
+        var flip = (x + 12 + w) > (cx + R - 6);
         var bx = flip ? x - 12 - w : x + 12;
         var by = Math.max(cy - R + 6, Math.min(cy + R - hgt - 6, y - hgt / 2));
         ctx.save();
@@ -373,10 +352,11 @@
       ctx.strokeStyle = cssVar('--green', '#38d39f'); ctx.lineWidth = 1.4;
       ctx.beginPath(); ctx.arc(ix, iy, 8, 0, Math.PI * 2); ctx.stroke();
       markerLabel(L('TREFFPUNKT', 'IMPACT'), cssVar('--green', '#38d39f'), ix, iy);
+
       if (S.mode === 'hold') {
-        var hx = cx - sol.windMil * ppm, hy = cy - dropMag * ppm + offPx;
+        var hx = cx - sol.windMil * ppm, hy = cy - sol.dropMil * ppm + offPx;
         ctx.setLineDash([4, 4]); ctx.strokeStyle = 'rgba(245,165,36,0.6)';
-        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(hx, hy); ctx.stroke(); ctx.setLineDash([]);
+        ctx.beginPath(); ctx.moveTo(cx, cy + offPx); ctx.lineTo(hx, hy); ctx.stroke(); ctx.setLineDash([]);
         ctx.fillStyle = cssVar('--amber', '#f5a524');
         ctx.shadowColor = cssVar('--amber', '#f5a524'); ctx.shadowBlur = 12;
         ctx.beginPath(); ctx.arc(hx, hy, 4.5, 0, Math.PI * 2); ctx.fill();
@@ -387,7 +367,6 @@
       }
     }
 
-    /* Absehen */
     drawReticle(ctx, cx, cy, R, retPPM);
     ctx.restore();
 
@@ -419,7 +398,7 @@
       line(-10, 0, 10, 0); line(0, -10, 0, 10);
       for (var i = 1; i <= 10; i++) { dot(i, 0, 0.11); dot(-i, 0, 0.11); dot(0, i, 0.11); dot(0, -i, 0.11); }
     } else if (S.ret === 'moa') {
-      var moa = 0.2908882;
+      var moa = MIL_PER_MOA;
       line(-ext, 0, -20 * moa, 0); line(20 * moa, 0, ext, 0); line(0, -ext, 0, -20 * moa); line(0, 20 * moa, 0, ext);
       ctx.lineWidth = lw * 0.6;
       line(-20 * moa, 0, 20 * moa, 0); line(0, -20 * moa, 0, 20 * moa);
@@ -449,7 +428,7 @@
         if (ty2 % 2 === 0) ctx.fillText(ty2 + '', cx + 6.7 * ppm, cy + ty2 * ppm + 2);
       }
       for (var ux = -6; ux <= 6; ux++) dot(ux, 0, 0.07);
-    } else { /* g2c */
+    } else {
       ctx.lineWidth = lw * 3.2;
       line(-ext, 0, -6, 0); line(6, 0, ext, 0); line(0, -ext, 0, -6); line(0, 6, 0, ext);
       ctx.lineWidth = lw * 0.6;
@@ -467,19 +446,35 @@
     }
   }
 
+  /* Chips: GUARD gegen Mutation-Endlosschleife (innerHTML nur bei Änderung). */
   function updateChips(sol, fovMil, hMil) {
     var el = document.getElementById('rt-chips');
     if (!el) return;
-    if (!sol) { el.innerHTML = '<span class="chip"><span class="chip-label">' + L('Status', 'Status') + '</span><span class="chip-value">' + L('Keine Berechnung', 'No solution') + '</span></span>'; return; }
-    var cm = sol.cm;
-    var eC = Math.abs(sol.dropMil) / cm, wC = Math.abs(sol.windMil) / cm;
-    el.innerHTML =
-      '<span class="chip"><span class="chip-label">Drop</span><span class="chip-value">−' + sol.dropMil.toFixed(2) + ' mil</span></span>' +
-      '<span class="chip"><span class="chip-label">' + L('Wind', 'Wind') + '</span><span class="chip-value">' + sol.windMil.toFixed(2) + ' mil</span></span>' +
-      '<span class="chip"><span class="chip-label">' + L('Höhe Klicks', 'Elev clicks') + '</span><span class="chip-value">' + eC.toFixed(1) + '</span></span>' +
-      '<span class="chip"><span class="chip-label">' + L('Seite Klicks', 'Wind clicks') + '</span><span class="chip-value">' + wC.toFixed(1) + (sol.windMil > 0.005 ? ' L' : sol.windMil < -0.005 ? ' R' : '') + '</span></span>' +
-      '<span class="chip"><span class="chip-label">FOV</span><span class="chip-value">' + fovMil.toFixed(1) + ' mil</span></span>' +
-      '<span class="chip"><span class="chip-label">' + L('Ziel', 'Target') + '</span><span class="chip-value">' + hMil.toFixed(2) + ' mil</span></span>';
+    var html;
+    if (!sol) {
+      var why = window.SniperData
+        ? L('Keine Berechnung', 'No solution')
+        : L('app.js v2.1 erforderlich', 'app.js v2.1 required');
+      html = '<span class="chip"><span class="chip-label">' + L('Status', 'Status') +
+        '</span><span class="chip-value">' + why + '</span></span>';
+    } else {
+      var cm = sol.cm;
+      var eC = sol.dropMil / cm;          // positiv = Turm HOCH
+      var wC = -sol.windMil / cm;         // negativ = Turm LINKS
+      var dropDir = sol.dropMil > 0.005 ? L('tief', 'low') : sol.dropMil < -0.005 ? L('hoch', 'high') : '–';
+      html =
+        '<span class="chip"><span class="chip-label">' + L('Treffpunkt', 'Impact') + '</span><span class="chip-value">' +
+          (sol.dropMil >= 0 ? '+' : '') + sol.dropMil.toFixed(2) + ' mil · ' + dropDir + '</span></span>' +
+        '<span class="chip"><span class="chip-label">' + L('Abdrift', 'Drift') + '</span><span class="chip-value">' +
+          (sol.windMil >= 0 ? '+' : '') + sol.windMil.toFixed(2) + ' mil</span></span>' +
+        '<span class="chip"><span class="chip-label">' + L('Höhe Klicks', 'Elev clicks') + '</span><span class="chip-value">' +
+          Math.abs(eC).toFixed(1) + (eC > 0.05 ? ' ↑' : eC < -0.05 ? ' ↓' : '') + '</span></span>' +
+        '<span class="chip"><span class="chip-label">' + L('Seite Klicks', 'Wind clicks') + '</span><span class="chip-value">' +
+          Math.abs(wC).toFixed(1) + (wC < -0.05 ? ' L' : wC > 0.05 ? ' R' : '') + '</span></span>' +
+        '<span class="chip"><span class="chip-label">FOV</span><span class="chip-value">' + fovMil.toFixed(1) + ' mil</span></span>' +
+        '<span class="chip"><span class="chip-label">' + L('Ziel', 'Target') + '</span><span class="chip-value">' + hMil.toFixed(2) + ' mil</span></span>';
+    }
+    if (el.innerHTML !== html) el.innerHTML = html;
   }
 
   /* --- Lifecycle ---------------------------------------------------------- */
