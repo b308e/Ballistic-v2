@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html><head><meta charset="UTF-8"><title>Build</title></head>
+<body style="background:#111;color:#eee;font-family:monospace;padding:20px">
+<h2>app.js reparieren</h2>
+<p>Lädt app.js, schneidet am Fehler ab und hängt den Rest an.</p>
+<button id="go" style="padding:12px 24px;font-size:16px">Reparatur-Datei erzeugen</button>
+<pre id="out"></pre>
+<script>
+document.getElementById('go').onclick = function(){
+  fetch('app.js',{cache:'no-store'}).then(r=>r.text()).then(txt=>{
+    var lines = txt.split('\n');
+    // Alles VOR der kaputten Zeile 979 behalten (Index 978)
+    var head = lines.slice(0, 978).join('\n');
+    document.getElementById('out').textContent =
+      'Guter Teil: ' + head.split('\n').length + ' Zeilen\n\n' +
+      'Letzte gute Zeile:\n' + lines[977] + '\n\n' +
+      'Kopiere jetzt den guten Teil als app-head.txt';
+    var blob = new Blob([head], {type:'text/plain'});
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'app-head.txt';
+    a.textContent = '⬇ app-head.txt herunterladen';
+    a.style.cssText = 'display:block;margin:20px 0;color:#f5a524;font-size:18px';
+    document.body.appendChild(a);
+  });
+};
+</script>
+</body></html>
