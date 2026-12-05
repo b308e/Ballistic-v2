@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="UTF-8"><title>app.js reparieren</title></head>
+<body style="background:#111;color:#eee;font-family:monospace;padding:20px">
+<h2>app.js reparieren</h2>
+<p>Lädt den guten Teil von app.js und hängt den fehlenden Rest an.</p>
+<button id="go" style="padding:14px 28px;font-size:16px;cursor:pointer">Reparierte app.js erzeugen</button>
+<pre id="out"></pre>
+<script id="tail" type="text/plain">
+      '<label class="field"><span class="field-label">' + esc(t('caliber')) + '</span>' +
+      selectHtml('ammo.caliber', calibersOf(state.weaponType).map(function (c) { return { value: c, label: c }; }), sel ? sel.caliber : '') + '</label>' +
+      '<label class="field"><span class="field-label">' + esc(t('loading')) + '</span>' +
+      selectHtml('ammo.loading', loadings.map(function (l, i) {
+        return { value: i, label: l.entry.n + (l.entry.generic === true ? ' · ' + t('genericBadge') : '') + (l.overridden ? ' · ' + t('overrideActive') : '') };
+      }), sel ? sel.index : 0) + '</label>';
+  }
+</script>
+<script>
+document.getElementById('go').onclick = function(){
+  document.getElementById('out').textContent = 'Diese Seite braucht den vollständigen Tail.\nSiehe nächste Nachricht.';
+};
+</script>
+</body></html>
