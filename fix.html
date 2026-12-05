@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html><head><meta charset="UTF-8"><title>Fix</title></head>
+<body style="background:#111;color:#eee;font-family:monospace;padding:20px">
+<h2>app.js prüfen</h2>
+<pre id="out">prüfe…</pre>
+<script>
+fetch('app.js', {cache:'no-store'}).then(r=>r.text()).then(txt=>{
+  var lines = txt.split('\n');
+  var out = document.getElementById('out');
+  var s = 'Zeilen gesamt: ' + lines.length + '\n\n';
+  for (var i = 974; i < 984 && i < lines.length; i++) {
+    s += (i+1) + ': ' + lines[i] + '\n';
+  }
+  s += '\n--- Suche nach typografischen Quotes ---\n';
+  var bad = [];
+  lines.forEach(function(l, i){
+    if (/[\u2018\u2019\u201C\u201D]/.test(l)) bad.push((i+1) + ': ' + l.trim().slice(0,90));
+  });
+  s += bad.length ? bad.join('\n') : 'keine gefunden';
+  out.textContent = s;
+});
+</script>
+</body></html>
