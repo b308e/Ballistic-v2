@@ -1,30 +1,32 @@
 /* ============================================================================
- * app.js — Anwendungslogik der Ballistik-PWA (v2.0.0)
+ * app.js — Anwendungslogik der Ballistik-PWA (v2.1.0)
  * ----------------------------------------------------------------------------
  * Vanilla JS, kein Framework. Kommentare Deutsch, Variablen Englisch.
  *
  * PHYSIK: einzige Quelle ist ballistics-4dof.js (solve4DOF, v2.1.0).
- * Die alte Punktmasse-Engine (ballistics.js) wird NUR noch für Einheiten-
- * Umrechnung, Zahlen-Säuberung, Dichtehöhe und ihren Selbsttest genutzt.
- * Es gibt keinen Adapter und keine zweite Bahnrechnung.
+ * ballistics.js liefert nur Einheiten-Umrechnung, Zahlen-Saeuberung,
+ * Dichtehoehe und seinen Selbsttest. Kein Adapter, keine zweite Bahnrechnung.
  *
- * VORZEICHEN-KONVENTION (durchgängig, wie die Engine):
+ * VORZEICHEN-KONVENTION (durchgaengig, wie die Engine):
  *   dropCm      positiv = Treffpunkt UNTER der Visierlinie (tief)
  *   windageCm   positiv = rechts
  *   coriolisCm  positiv = rechts (Nordhalbkugel)
- *   eotvosCm    positiv = Auftrieb (rohe Bahnablenkung, siehe Hinweis unten)
+ *   eotvosCm    Klick-relevanter Versatz (siehe Hinweis unten)
  *   spinDriftCm positiv = rechts bei Rechtsdrall
- *   elevMil/elevMoa/clicks positiv = Turm HOCH (korrigiert den Tiefenfehler)
+ *   elevMil/elevMoa/clicks positiv = Turm HOCH
  *
- * EÖTVÖS-HINWEIS: eotvosCm ist die rohe vertikale Bahnablenkung δy(d).
- * Der Klick-relevante Versatz ist −(δy(d) − δy(Z)·d/Z), weil die Visierlinie
- * auf die verschobene Bahn neu eingerichtet wird. Die Effekt-Spalte zeigt
- * deshalb den korrigierten Wert, nicht den rohen Kanal.
+ * EOEVOES-HINWEIS: der Engine-Kanal ist die rohe Bahnablenkung delta_y(d).
+ * Der Klick-relevante Versatz ist -(delta_y(d) - delta_y(Z)*d/Z), weil die
+ * Visierlinie auf die verschobene Bahn neu eingerichtet wird. Diese Datei
+ * rechnet den korrigierten Wert, nicht den rohen Kanal.
  *
- * MAGNUS === SPIN DRIFT: in diesem Modell ein Phänomen. Eine Spalte, eine Linie.
+ * MAGNUS === SPIN DRIFT: ein Phaenomen, eine Spalte, eine Chart-Linie.
+ *
+ * window.SniperData: berechnete Zeilen + Setup fuer die UX-Module
+ * (ux-windage.js, ux-advanced.js, ux-reticle.js). Eine Wahrheit, kein DOM-Parsing.
  *
  * Keine Munitionsdaten hier: ammo-db-long.js / ammo-db-short.js.
- * Basis-DB bleibt unverändert; Nutzer-Overrides liegen in LocalStorage.
+ * Basis-DB bleibt unveraendert; Nutzer-Overrides liegen in LocalStorage.
  * Fehlende Werte sind null und werden als Strich angezeigt, niemals als 0.
  * ==========================================================================*/
 (function () {
@@ -54,7 +56,7 @@
     viewCompact: ['Smartphone kompakt', 'Phone compact'],
     tabLong: ['Langwaffen', 'Long guns'], tabShort: ['Kurzwaffen', 'Handguns'],
     caliber: ['Kaliber', 'Caliber'], loading: ['Laborierung', 'Load'],
-    genericBadge: ['Generisch', 'Generic'],
+    genericBadge: ['Generisch / nur Referenz', 'Generic / reference only'],
     compare: ['Vergleichsmodus', 'Compare mode'], compareWith: ['Vergleich mit', 'Compare with'],
     weaponType: ['Waffentyp', 'Weapon type'],
     env: ['Umgebung & Wetter', 'Environment & weather'],
@@ -91,6 +93,7 @@
     refOnlyNotice: ['Kein BC angegeben — nur Referenzwerte, keine Berechnung.', 'No BC given — reference values only, no computation.'],
     noV0Notice: ['Kein Mündungswert, keine Berechnung möglich.', 'No muzzle velocity, computation not possible.'],
     noLengthNotice: ['Geschosslänge fehlt — Sg und Spin Drift sind deaktiviert. Im Profil oder im Laborierungs-Editor eintragen.', 'Bullet length missing — Sg and spin drift are disabled. Enter it in the profile or load editor.'],
+    sgRangeNotice: ['Sg liegt außerhalb des validierten Bereichs der Litz-Näherung (1.3–4). Für Kurzwaffen Spin Drift abschalten — der Wert ist sonst deutlich zu groß.', 'Sg is outside the validated range of the Litz approximation (1.3–4). Disable spin drift for handguns — the value is otherwise far too large.'],
     unverified: ['Unverifiziert', 'Unverified'], verified: ['Verifiziert', 'Verified'],
     overrideActive: ['Override aktiv', 'Override active'],
     editLoading: ['Laborierung editieren', 'Edit load'],
@@ -174,7 +177,7 @@
     close: ['Schließen', 'Close'], cancel: ['Abbrechen', 'Cancel'],
     save: ['Speichern', 'Save'], delete: ['Löschen', 'Delete'],
     edit: ['Editieren', 'Edit'], noDb: ['Keine gültige DB geladen.', 'No valid DB loaded.'],
-    g7Fallback: ['G7 gewählt, aber kein bcG7 vorhanden — rechne mit G1.', 'G7 selected but no bcG7 — computing with G1.'],
+    g7Fallback: ['Drag-Modell automatisch gewechselt, weil der gewählte BC fehlt.', 'Drag model switched automatically because the selected BC is missing.'],
     refZeroUnknown: ['Zero unbekannt', 'Zero unknown'], windFrom: ['Wind von', 'Wind from'],
     exportDone: ['Export erstellt.', 'Export created.'],
     seedNote: ['Erstinitialisierung: Beispiel-Einträge angelegt.', 'First run: example entries created.']
@@ -192,8 +195,8 @@
   var LEXICON = {
     bc: {
       title: ['Ballistischer Koeffizient (BC)', 'Ballistic coefficient (BC)'],
-      body: ['Der BC beschreibt, wie gut ein Geschoss den Luftwiderstand überwindet. Höherer BC = weniger Geschwindigkeitsverlust. G1 bezieht sich auf ein flachbodiges Standardgeschoss, G7 auf ein Boat-Tail. G7 passt für moderne Langgeschosse meist besser; ein G1-BC ist streng genommen geschwindigkeitsabhängig. Die Engine nutzt die echten BRL/JBM-Cd-Tabellen ohne Skalierung (DRAG_NORM = 1.0).',
-             'The BC describes how well a bullet overcomes drag. Higher BC = less velocity loss. G1 references a flat-base standard projectile, G7 a boat-tail. G7 usually fits modern long bullets better; a G1 BC is strictly velocity-dependent. The engine uses the true BRL/JBM Cd tables without scaling (DRAG_NORM = 1.0).'],
+      body: ['Der BC beschreibt, wie gut ein Geschoss den Luftwiderstand überwindet. Höherer BC = weniger Geschwindigkeitsverlust. G1 bezieht sich auf ein flachbodiges Standardgeschoss, G7 auf ein Boat-Tail. G7 passt für moderne Langgeschosse meist besser; ein G1-BC ist streng genommen geschwindigkeitsabhängig. Die Engine nutzt die echten BRL/JBM-Cd-Tabellen ohne Skalierung (DRAG_NORM = 1.0). Liegt nur ein G7-BC vor, wechselt die App automatisch auf G7.',
+             'The BC describes how well a bullet overcomes drag. Higher BC = less velocity loss. G1 references a flat-base standard projectile, G7 a boat-tail. G7 usually fits modern long bullets better; a G1 BC is strictly velocity-dependent. The engine uses the true BRL/JBM Cd tables without scaling (DRAG_NORM = 1.0). If only a G7 BC is available, the app switches to G7 automatically.'],
       wiki: ['https://de.wikipedia.org/wiki/Ballistischer_Koeffizient', 'https://en.wikipedia.org/wiki/Ballistic_coefficient']
     },
     coriolis: {
@@ -210,8 +213,8 @@
     },
     spindrift: {
       title: ['Spin Drift / Magnus', 'Spin drift / Magnus'],
-      body: ['Ein drallstabilisiertes Geschoss driftet in Drallrichtung (Rechtsdrall → rechts). Näherung nach Litz: Drift in Zoll = 1.25 · (Sg + 1.2) · Flugzeit^1.83. Das ist eine empirische Gesamtablage aus Messungen, keine Kraft — sie wird deshalb nach der Integration auf die Bahn gelegt, nicht als Beschleunigung integriert. Ohne Geschosslänge kann Sg nicht berechnet werden und der Wert bleibt null. Magnus und Spin Drift sind in diesem Modell dasselbe Phänomen.',
-             'A spin-stabilized bullet drifts toward the twist direction. Litz approximation: drift in inches = 1.25 · (Sg + 1.2) · time^1.83. This is an empirical total deflection from measurements, not a force — it is applied to the trajectory after integration, not integrated as an acceleration. Without bullet length Sg cannot be computed and the value stays null. Magnus and spin drift are the same phenomenon in this model.'],
+      body: ['Ein drallstabilisiertes Geschoss driftet in Drallrichtung (Rechtsdrall → rechts). Näherung nach Litz: Drift in Zoll = 1.25 · (Sg + 1.2) · Flugzeit^1.83. Das ist eine empirische Gesamtablage aus Messungen, keine Kraft — sie wird nach der Integration auf die Bahn gelegt, nicht als Beschleunigung integriert. Ohne Geschosslänge kann Sg nicht berechnet werden und der Wert bleibt null. Die Näherung ist für Sg etwa 1.3–4 validiert; bei kurzen dicken Pistolengeschossen (Sg 8–15) liefert sie deutlich zu große Werte. Magnus und Spin Drift sind in diesem Modell dasselbe Phänomen.',
+             'A spin-stabilized bullet drifts toward the twist direction. Litz approximation: drift in inches = 1.25 · (Sg + 1.2) · time^1.83. This is an empirical total deflection from measurements, not a force — applied to the trajectory after integration. Without bullet length Sg cannot be computed and the value stays null. The approximation is validated for Sg roughly 1.3–4; short fat pistol bullets (Sg 8–15) yield far too large values. Magnus and spin drift are the same phenomenon in this model.'],
       wiki: ['https://en.wikipedia.org/wiki/Spin_drift', 'https://en.wikipedia.org/wiki/Spin_drift']
     },
     densityalt: {
@@ -295,12 +298,11 @@
         if (v < 2 && q.barrelIn == null && q.barrelMm != null) q.barrelIn = q.barrelMm / 25.4;
         if (q.twistIn == null) q.twistIn = null;
         if (q.sightHeightCm == null) q.sightHeightCm = null;
-        if (q.bulletLengthMm == null) q.bulletLengthMm = null;   // neu in v3
+        if (q.bulletLengthMm == null) q.bulletLengthMm = null;
         return q;
       });
     }
     if (key === APP_ID + '.settings' && data && data.env) {
-      // v3: Coriolis und Eötvös getrennt; bisher ein gemeinsamer Schalter.
       if (data.env.enableEotvos == null) data.env.enableEotvos = !!data.env.enableCoriolis;
       if (data.env.enableTranssonic == null) data.env.enableTranssonic = true;
       if (data.env.enableSpinDrift == null) data.env.enableSpinDrift = false;
@@ -312,7 +314,7 @@
   function saveEnvelope(key, data) {
     try {
       localStorage.setItem(key, JSON.stringify({ version: STORAGE_VERSION, data: data }));
-    } catch (e) { /* Speicher voll/gesperrt: App läuft weiter, nur ohne Persistenz. */ }
+    } catch (e) { /* Speicher voll/gesperrt: App laeuft weiter, nur ohne Persistenz. */ }
   }
 
   /* --------------------------------------------------------------------------
@@ -493,8 +495,7 @@
 
   /* --------------------------------------------------------------------------
    * BERECHNUNG — einzige Stelle, die die Physik aufruft.
-   * solve4DOF liefert die Bahn; Energie, Winkel und Klicks sind UI-Logik
-   * und werden hier aus den Bahndaten gerechnet (nicht in der Engine).
+   * solve4DOF liefert die Bahn; Energie, Winkel und Klicks sind UI-Logik.
    * ------------------------------------------------------------------------*/
   function defaultZero(type) { return type === 'short' ? 25 : 100; }
   function defaultSight(type) { return type === 'short' ? 2.5 : 4; }
@@ -505,7 +506,9 @@
     var meta = (metaOf(sel.type) || {})[sel.caliber] || {};
     var profile = activeProfile();
     var out = {
-      sel: sel, refOnly: e.generic === true || e.bcG1 == null, noV0: e.v0 == null,
+      sel: sel,
+      refOnly: e.generic === true || (e.bcG1 == null && e.bcG7 == null),
+      noV0: e.v0 == null,
       rows: [], res: null, g7Fallback: false, noLength: false, errors: [], warnings: [],
       sg: null, atmo: null, reachedM: null, transsonicM: null, subsonicM: null,
       bcUsed: null, dragModel: 'G1', muzzleEnergyJ: null, zeroM: null, sightHeightCm: null
@@ -516,7 +519,9 @@
     var bc = e.bcG1;
     if (model === 'G7') {
       if (e.bcG7 != null) bc = e.bcG7;
-      else { model = 'G1'; out.g7Fallback = true; }
+      else if (e.bcG1 != null) { model = 'G1'; out.g7Fallback = true; }
+    } else if (bc == null && e.bcG7 != null) {
+      model = 'G7'; bc = e.bcG7; out.g7Fallback = true;
     }
     var form = model === 'G7' ? 'g7' : 'g1';
 
@@ -527,11 +532,9 @@
     var diamIn = num(meta.diameterInch);
     var twistIn = profile && profile.twistIn != null ? num(profile.twistIn) : null;
 
-    // Geschosslänge: Override am Datensatz hat Vorrang, sonst Profil.
     var lengthMm = num(e.bulletLengthMm);
     if (lengthMm === null && profile && profile.bulletLengthMm != null) lengthMm = num(profile.bulletLengthMm);
 
-    // Ohne Kaliber/Drall/Länge kann die Engine kein Sg bilden -> Spin Drift aus.
     var canSg = weightGr !== null && diamIn !== null && twistIn !== null && twistIn !== 0 && lengthMm !== null;
     out.noLength = !canSg;
 
@@ -580,7 +583,6 @@
     out.reachedM = res.reachedM != null ? res.reachedM : null;
     out.warnings = res.warnings || [];
 
-    // Mach-Übergänge und Zero-Kanal aus den Samples ableiten (eine Bahn, eine Wahrheit).
     var prev = null, eotAtZero = null;
     res.samples.forEach(function (s) {
       if (s.mach === null) return;
@@ -595,10 +597,7 @@
 
     var massKg = weightGr !== null ? weightGr * GRAIN_TO_KG : null;
     res.samples.forEach(function (s) {
-      if (s.v === null) {
-        out.rows.push({ d: s.distance, unreachable: true });
-        return;
-      }
+      if (s.v === null) { out.rows.push({ d: s.distance, unreachable: true }); return; }
       var energyJ = massKg !== null ? 0.5 * massKg * s.v * s.v : null;
       var elevMil = s.distance > 0 ? (s.dropCm / 100 / s.distance) * 1000 : null;
       var elevMoa = s.distance > 0 ? (s.dropCm / 100 / s.distance) * RAD_TO_MOA : null;
@@ -606,10 +605,7 @@
       if (s.distance > 0) {
         clicks = state.shot.clickUnit === 'moa25' ? Math.round(elevMoa / 0.25) : Math.round(elevMil / 0.1);
       }
-      // Eötvös: Klick-relevanter Versatz = −(δy(d) − δy(Z)·d/Z), Vorzeichen wie dropCm.
-      var eotEffective = s.distance > 0
-        ? -(s.eotvosCm - eotAtZero * (s.distance / zeroM))
-        : 0;
+      var eotEffective = s.distance > 0 ? -(s.eotvosCm - eotAtZero * (s.distance / zeroM)) : 0;
       out.rows.push({
         d: s.distance, unreachable: false,
         v: s.v, time: s.time, mach: s.mach,
@@ -631,7 +627,6 @@
     return null;
   }
 
-  /* Referenzwerte als Map. Fehlende Werte bleiben null. */
   function refMap(entry, includeExtra) {
     var map = {};
     if (entry.ref && Array.isArray(entry.ref.distances)) {
@@ -705,6 +700,9 @@
     if (calcOut.g7Fallback) notices += '<div class="notice notice-warn">' + esc(t('g7Fallback')) + '</div>';
     if (calcOut.errors.length) notices += '<div class="notice notice-warn">' + esc(calcOut.errors.join(' · ')) + '</div>';
     if (canCalc && calcOut.noLength && state.env.enableSpinDrift) notices += '<div class="notice notice-info">' + esc(t('noLengthNotice')) + '</div>';
+    if (canCalc && calcOut.sg !== null && calcOut.sg > 4 && state.env.enableSpinDrift) {
+      notices += '<div class="notice notice-warn">' + esc(t('sgRangeNotice')) + '</div>';
+    }
     if (calcOut.warnings.length) notices += '<div class="notice notice-muted">' + esc(calcOut.warnings.join(' · ')) + '</div>';
 
     var showFx = state.showEffects;
@@ -781,16 +779,18 @@
       '<p class="hint">' + esc(t('zeroOfRef')) + ': ' + esc(refZero) + '</p></div>';
 
     var cls = sgClass(calcOut.sg);
+    var prof = activeProfile();
     var chips =
       chip('BC ' + calcOut.dragModel, fmt(calcOut.bcUsed, 3)) +
       chip(t('weight'), fmt(e.g, 0) + ' gr') +
       chip('V0', dispVel(e.v0) + ' ' + velUnit()) +
       chip(t('bulletLength'), e.bulletLengthMm != null ? fmt(e.bulletLengthMm, 1) + ' mm' :
-        (activeProfile() && activeProfile().bulletLengthMm != null ? fmt(activeProfile().bulletLengthMm, 1) + ' mm (Profil)' : '–')) +
+        (prof && prof.bulletLengthMm != null ? fmt(prof.bulletLengthMm, 1) + ' mm (Profil)' : '–')) +
       chip(t('miller'), calcOut.sg !== null ? fmt(calcOut.sg, 2) + ' · ' + t(cls) : '–') +
       chip(t('zero'), dispDist(calcOut.zeroM) + ' ' + distUnit()) +
-      chip(t('mrd'), e.mrd != null ? dispDist(e.mrd) + ' ' + distUnit() : '–') +
-      chip(t('gee'), sel.type === 'short' || e.gee == null ? '–' : dispDist(e.gee) + ' ' + distUnit());
+      chip(t('barrelDb'), e.barrelMm != null ? fmt(e.barrelMm, 0) + ' mm' : '–') +
+      chip('MRD', e.mrd != null ? dispDist(e.mrd) + ' ' + distUnit() : '–') +
+      chip('GEE', sel.type === 'short' || e.gee == null ? '–' : dispDist(e.gee) + ' ' + distUnit());
 
     var atmoHtml = '';
     if (calcOut.atmo) {
@@ -813,7 +813,7 @@
     var sourceHtml = '';
     if (e.sourceNote || e.sourceUrl) {
       sourceHtml = '<p class="hint">' + esc(t('sourceNote')) + ': ' + esc(e.sourceNote || '') +
-        (e.sourceUrl ? ' · <a href="' + esc(e.sourceUrl) + '" target="_blank" rel="noopener noreferrer">Link</a>' : '') + '</p>';
+        (e.sourceUrl ? ' · <a href="' + esc(e.sourceUrl) + '" target="_blank" rel="noopener noreferrer">' + esc(e.sourceUrl) + '</a>' : '') + '</p>';
     }
 
     return '<article class="card result-card">' +
@@ -976,760 +976,4 @@
     var sel = resolveSelection(state.weaponType, state.sel[state.weaponType]);
     var loadings = sel ? sel.list : [];
     box.innerHTML =
-      '<label class="field"><span class="field-label">' + esc(t('caliber')) + '</span>' +
-      selectHtml('ammo.caliber', calibersOf(state.weaponType).map(function (c) { return { value: c, label: c }; }), sel ? sel.caliber : '') + '</label>' +
-      '<label class="field"><span class="field-label">' + esc(t('loading')) + '</span>' +
-      selectHtml('ammo.loading', loadings.map(function (l, i) {
-        return { value: i, label: l.entry.n + (l.entry.generic === true ? ' · ' + t('genericBadge') : '') + (l.overridden ? ' · ' + t('overrideActive') : '') };
-      }), sel ? sel.index : 0) + '</label>';
-  }
-
-  function renderCompareSelects() {
-    var box = document.getElementById('compare-selects');
-    if (!box || !state.dbOk) return;
-    if (!state.compareOn) { box.innerHTML = ''; return; }
-    var sel = resolveSelection(state.cmp.type, state.cmp);
-    box.innerHTML = '<div class="compare-box"><span class="field-label">' + esc(t('compareWith')) + '</span>' +
-      selectHtml('cmp.type', [{ value: 'long', label: t('tabLong') }, { value: 'short', label: t('tabShort') }], state.cmp.type) +
-      selectHtml('cmp.caliber', calibersOf(state.cmp.type).map(function (c) { return { value: c, label: c }; }), sel ? sel.caliber : '') +
-      selectHtml('cmp.loading', (sel ? sel.list : []).map(function (l, i) {
-        return { value: i, label: l.entry.n + (l.entry.generic === true ? ' · ' + t('genericBadge') : '') };
-      }), sel ? sel.index : 0) + '</div>';
-  }
-  function renderResults() {
-    var box = document.getElementById('results');
-    if (!box) return;
-    if (!state.dbOk) { box.innerHTML = ''; return; }
-    var calcA = calcFor(resolveSelection(state.weaponType, state.sel[state.weaponType]));
-    var calcB = state.compareOn ? calcFor(resolveSelection(state.cmp.type, state.cmp)) : null;
-
-    // Eine Wahrheit fuer UX-Module: berechnete Zeilen + Setup.
-    // ux-windage / ux-advanced / ux-reticle lesen hieraus statt die Tabelle zu parsen.
-    window.SniperData = {
-      units: state.units,
-      clickUnit: state.shot.clickUnit,
-      zeroM: calcA ? calcA.zeroM : null,
-      A: calcA,
-      B: calcB
-    };
-
-    var html = resultCard(calcA, 'A');
-    if (calcB) html += resultCard(calcB, 'B');
-    box.innerHTML = '<div class="results-grid' + (state.compareOn ? ' two' : '') + '">' + html + '</div>';
-  }
-
-  function renderWeatherCard() {
-    var box = document.getElementById('weather-card');
-    if (!box) return;
-    var w = state.lastWeather;
-    if (!w) { box.innerHTML = state.env.locationName ? '<p class="hint">📍 ' + esc(state.env.locationName) + '</p>' : ''; return; }
-    box.innerHTML = '<div class="mini-card"><strong>' + esc(t('weatherAt')) + ' ' + esc(w.location || '') + ' · ' + esc(w.time || '') + '</strong>' +
-      '<div class="chips">' + chip('°C', fmt(w.tempC, 1)) + chip('hPa', fmt(w.pressureHpa, 1)) +
-      chip('%', fmt(w.humidityPct, 0)) + chip(t('windFrom'), fmt(w.windDirDeg, 0) + '° · ' + fmt(w.windSpeedMs, 1) + ' m/s') + '</div></div>';
-  }
-
-  function renderSensorCard() {
-    var box = document.getElementById('sensor-card');
-    if (!box) return;
-    var s = state.sensor;
-    if (!s) { box.innerHTML = ''; return; }
-    var cls = s.spreadDeg < 3 ? 'green' : (s.spreadDeg < 8 ? 'yellow' : 'red');
-    box.innerHTML = '<div class="mini-card sensor-card"><span class="sensor-dot ' + cls + '"></span>' +
-      '<span>' + esc(t('sensorHeading')) + ': <b>' + fmt(s.headingDeg, 1) + '°</b> · ' + esc(t('sensorSpread')) + ': <b>' + fmt(s.spreadDeg, 1) + '°</b></span>' +
-      '<button class="btn btn-small" data-action="apply-azimuth">' + esc(t('applyAzimuth')) + '</button></div>';
-  }
-
-  function renderProfiles() {
-    var sec = document.getElementById('sec-profiles');
-    if (!sec) return;
-    var cards = state.profiles.map(function (p) {
-      var mm = p.barrelIn != null ? p.barrelIn * 25.4 : null;
-      return '<article class="card profile-card' + (p.id === state.activeProfileId ? ' active-profile' : '') + '">' +
-        '<header><h3>' + esc(p.name) + '</h3>' + (p.id === state.activeProfileId ? '<span class="badge badge-accent">' + esc(t('activeProfile')) + '</span>' : '') + '</header>' +
-        '<div class="chips">' + chip(t('weaponType'), p.type === 'short' ? t('tabShort') : t('tabLong')) +
-        chip(t('caliber'), p.caliber || '–') +
-        chip(t('barrelIn'), fmt(p.barrelIn, 1) + ' in · ' + fmt(mm, 0) + ' mm') +
-        chip(t('twist'), p.twistIn != null ? fmt(p.twistIn, 1) : '–') +
-        chip(t('bulletLength'), p.bulletLengthMm != null ? fmt(p.bulletLengthMm, 1) + ' mm' : '–') +
-        chip(t('zero'), p.zeroM != null ? dispDist(p.zeroM) + ' ' + distUnit() : '–') + '</div>' +
-        '<div class="btn-row">' +
-        '<button class="btn" data-action="apply-profile" data-id="' + p.id + '">' + esc(t('applyProfile')) + '</button>' +
-        '<button class="btn btn-ghost" data-action="edit-profile" data-id="' + p.id + '">' + esc(t('edit')) + '</button>' +
-        '<button class="btn btn-danger" data-action="delete-profile" data-id="' + p.id + '">' + esc(t('delete')) + '</button>' +
-        '</div></article>';
-    }).join('');
-    sec.innerHTML = '<div class="section-head"><h2>' + esc(t('profiles')) + '</h2>' +
-      '<button class="btn btn-primary" data-action="new-profile">＋ ' + esc(t('newProfile')) + '</button></div>' +
-      (cards || '<div class="card"><p class="hint">' + esc(t('noProfiles')) + '</p></div>');
-  }
-
-  function renderLogbook() {
-    var sec = document.getElementById('sec-log');
-    if (!sec) return;
-    var rows = state.logbook.slice().sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); })
-      .map(function (e) {
-        return '<article class="card log-card"><header><h3>' + esc(e.date || '–') + ' · ' + esc(e.weapon || '–') + '</h3>' +
-          '<div class="btn-row">' +
-          '<button class="btn btn-ghost btn-small" data-action="edit-log" data-id="' + e.id + '">' + esc(t('edit')) + '</button>' +
-          '<button class="btn btn-danger btn-small" data-action="delete-log" data-id="' + e.id + '">' + esc(t('delete')) + '</button></div></header>' +
-          '<div class="chips">' + chip(t('ammo'), e.ammo || '–') +
-          chip(t('distance'), e.distanceM != null ? dispDist(e.distanceM) + ' ' + distUnit() : '–') +
-          chip(t('groupSize'), e.groupCm != null ? dispLen(e.groupCm) + ' ' + lenUnit() : '–') + '</div>' +
-          (e.weather ? '<p class="hint">☁ ' + esc(e.weather) + '</p>' : '') +
-          (e.note ? '<p class="log-note">' + esc(e.note) + '</p>' : '') + '</article>';
-      }).join('');
-    sec.innerHTML = '<div class="section-head"><h2>' + esc(t('logbook')) + '</h2>' +
-      '<button class="btn btn-primary" data-action="new-log">＋ ' + esc(t('newEntry')) + '</button></div>' +
-      (rows || '<div class="card"><p class="hint">' + esc(t('noEntries')) + '</p></div>');
-  }
-
-  function renderSettings() {
-    var sec = document.getElementById('sec-settings');
-    if (!sec) return;
-    var vl = typeof window.AMMO_DB_VERSION_LONG === 'string' ? window.AMMO_DB_VERSION_LONG : '–';
-    var vs = typeof window.AMMO_DB_VERSION_SHORT === 'string' ? window.AMMO_DB_VERSION_SHORT : '–';
-    var stub = vl.indexOf('stub') === 0 || vs.indexOf('stub') === 0;
-
-    var testHtml = '';
-    if (state.selfTest) {
-      testHtml += state.selfTest.results.map(function (r) {
-        var checks = r.checks.map(function (c) {
-          return '<li class="' + (c.ok ? 'ok' : 'fail') + '">' + esc(c.label) + ': <b>' + fmt(c.value, 3) + ' ' + esc(c.unit) + '</b>' +
-            ' <span class="hint">[' + fmt(c.expectedMin, 2) + ' … ' + fmt(c.expectedMax, 2) + ']</span></li>';
-        }).join('');
-        return '<div class="test-case"><span class="badge ' + (r.passed ? 'badge-ok' : 'badge-warn') + '">' +
-          esc(r.passed ? t('testPassed') : t('testFailed')) + '</span> <b>' + esc(r.name) + '</b><ul>' + checks + '</ul></div>';
-      }).join('');
-    }
-    if (state.test4) {
-      testHtml += '<div class="test-case"><span class="badge ' + (state.test4.passed ? 'badge-ok' : 'badge-warn') + '">' +
-        esc(state.test4.passed ? t('testPassed') : t('testFailed')) + '</span> <b>4DOF</b><ul>' +
-        state.test4.checks.map(function (c) {
-          return '<li class="' + (c.ok ? 'ok' : 'fail') + '">' + esc(c.label) + ': <b>' + fmt(c.value, 4) + ' ' + esc(c.unit) + '</b></li>';
-        }).join('') + '</ul></div>';
-    }
-
-    var K = (B4 && B4.constants) || {};
-    var engineHtml = '<div class="chips">' +
-      chip('4DOF', B4 ? B4.version : '–') +
-      chip('DRAG_NORM', fmt(K.DRAG_NORM, 3)) +
-      chip('K_MAGNUS', fmt(K.K_MAGNUS, 3)) +
-      chip('Δt', fmt(K.DT, 4) + ' s') +
-      chip('Cd-Quelle', B && B.source ? 'BRL/JBM' : '–') + '</div>';
-
-    sec.innerHTML =
-      '<div class="card"><h3>' + esc(t('language')) + ' · ' + esc(t('units')) + ' · ' + esc(t('theme')) + ' · ' + esc(t('view')) + '</h3>' +
-        '<div class="field-grid">' +
-        '<label class="field"><span class="field-label">' + esc(t('language')) + '</span>' +
-          selectHtml('set.lang', [{ value: 'de', label: 'Deutsch' }, { value: 'en', label: 'English' }], state.lang) + '</label>' +
-        '<label class="field"><span class="field-label">' + esc(t('units')) + '</span>' +
-          selectHtml('set.units', [{ value: 'metric', label: t('metric') }, { value: 'imperial', label: t('imperial') }], state.units) + '</label>' +
-        '<label class="field"><span class="field-label">' + esc(t('theme')) + '</span>' +
-          selectHtml('set.theme', [{ value: 'dark', label: t('dark') }, { value: 'light', label: t('light') }], state.theme) + '</label>' +
-        '<label class="field"><span class="field-label">' + esc(t('view')) + '</span>' +
-          selectHtml('set.view', [{ value: 'full', label: t('viewFull') }, { value: 'compact', label: t('viewCompact') }], state.view) + '</label>' +
-        '</div></div>' +
-      '<div class="card"><h3>' + esc(t('engineInfo')) + '</h3>' + engineHtml + '</div>' +
-      '<div class="card"><h3>' + esc(t('dbVersions')) + '</h3>' +
-        '<div class="chips">' + chip(t('dbLong'), vl) + chip(t('dbShort'), vs) + '</div>' +
-        (stub ? '<div class="notice notice-warn">' + esc(t('stubWarning')) + '</div>' : '') +
-        (!state.dbOk ? '<div class="notice notice-warn">' + esc(t('dbError')) + '</div>' : '') + '</div>' +
-      '<div class="card"><h3>' + esc(t('selfTest')) + '</h3>' + (testHtml || '<p class="hint">…</p>') + '</div>' +
-      '<div class="card"><h3>' + esc(t('dataManagement')) + '</h3><div class="btn-row wrap">' +
-        '<button class="btn" data-action="export" data-what="profiles">⬇ ' + esc(t('exportProfiles')) + '</button>' +
-        '<button class="btn" data-action="export" data-what="overrides">⬇ ' + esc(t('exportOverrides')) + '</button>' +
-        '<button class="btn" data-action="export" data-what="logbook">⬇ ' + esc(t('exportLogbook')) + '</button>' +
-        '<button class="btn" data-action="export" data-what="all">⬇ ' + esc(t('exportAll')) + '</button>' +
-        '<button class="btn btn-primary" data-action="import">⬆ ' + esc(t('importData')) + '</button>' +
-        '<button class="btn btn-danger" data-action="reset-all">🗑 ' + esc(t('resetAll')) + '</button>' +
-      '</div></div>' +
-      '<div class="card"><p class="hint">' + esc(t('disclaimer')) + '</p></div>';
-  }
-
-  /* --------------------------------------------------------------------------
-   * Modals
-   * ------------------------------------------------------------------------*/
-  function openModal(html) {
-    document.getElementById('modal-root').innerHTML =
-      '<div class="modal-overlay" data-action="modal-close"><div class="modal" role="dialog" aria-modal="true">' +
-      '<button class="modal-x" data-action="modal-close" aria-label="' + esc(t('close')) + '">✕</button>' + html + '</div></div>';
-  }
-  function closeModal() {
-    var mr = document.getElementById('modal-root');
-    if (mr) mr.innerHTML = '';
-  }
-
-  function openLexicon(topic) {
-    var tabs = Object.keys(LEXICON).map(function (k) {
-      return '<button class="seg-btn' + (k === topic ? ' active' : '') + '" data-action="lexicon" data-topic="' + k + '">' +
-        esc(LEXICON[k].title[state.lang === 'en' ? 1 : 0]) + '</button>';
-    }).join('');
-    var e = LEXICON[topic] || LEXICON.bc;
-    var li = state.lang === 'en' ? 1 : 0;
-    openModal('<h2>' + esc(t('lexicon')) + '</h2><div class="segmented lex-tabs">' + tabs + '</div>' +
-      '<h3>' + esc(e.title[li]) + '</h3><p>' + esc(e.body[li]) + '</p>' +
-      '<p><a class="wiki-link" href="' + esc(e.wiki[li]) + '" target="_blank" rel="noopener noreferrer">Wikipedia ↗</a></p>');
-  }
-
-  function openLoadingEditor(type, caliber, name) {
-    var list = loadingsOf(type, caliber);
-    var item = null;
-    for (var i = 0; i < list.length; i++) if (list[i].entry.n === name) item = list[i];
-    if (!item) return;
-    var e = item.entry, base = dbOf(type)[caliber][item.baseIndex];
-    var meta = (metaOf(type) || {})[caliber] || {};
-    var weightPrefill = e.g != null ? e.g : (meta.standardWeight != null ? meta.standardWeight : null);
-    var refRows = '';
-    if (base.ref && Array.isArray(base.ref.distances)) {
-      base.ref.distances.forEach(function (d, idx) {
-        refRows += '<tr><td class="num">' + d + ' m</td>' +
-          '<td><input class="input" type="number" step="any" data-field="ov.refV.' + idx + '" value="' + inputValue(e.ref.v ? e.ref.v[idx] : null) + '"></td>' +
-          '<td><input class="input" type="number" step="any" data-field="ov.refE.' + idx + '" value="' + inputValue(e.ref.e ? e.ref.e[idx] : null) + '"></td></tr>';
-      });
-    }
-    var dropRows = '';
-    if (base.dropCm && Array.isArray(base.dropCm.distances)) {
-      base.dropCm.distances.forEach(function (d, idx) {
-        dropRows += '<tr><td class="num">' + d + ' m</td>' +
-          '<td><input class="input" type="number" step="any" data-field="ov.drop.' + idx + '" value="' + inputValue(e.dropCm.values ? e.dropCm.values[idx] : null) + '"></td></tr>';
-      });
-    }
-    openModal('<h2>' + esc(t('loadingEditor')) + '</h2><h3>' + esc(caliber) + ' · ' + esc(name) + '</h3>' +
-      '<p class="hint">' + esc(t('editorHint')) + '</p>' +
-      '<div class="field-grid">' +
-        fieldHtml(t('bcG1'), 'ov.bcG1', e.bcG1, { step: '0.001', topic: 'bc' }) +
-        fieldHtml(t('bcG7'), 'ov.bcG7', e.bcG7, { step: '0.001' }) +
-        fieldHtml(t('v0'), 'ov.v0', e.v0, { step: '1' }) +
-        fieldHtml(t('barrelDb'), 'ov.barrelMm', e.barrelMm, { step: '1' }) +
-        fieldHtml(t('weight') + (e.g == null && meta.standardWeight != null ? ' · ' + t('prefillWeight') : ''), 'ov.g', weightPrefill, { step: '1' }) +
-        fieldHtml(t('bulletLength'), 'ov.bulletLengthMm', e.bulletLengthMm, { step: '0.1', min: 1, topic: 'spindrift' }) +
-      '</div>' +
-      '<p class="hint">' + esc(t('bulletLengthHint')) + '</p>' +
-      (refRows ? '<h4>' + esc(t('refValues')) + '</h4><div class="table-scroll"><table class="data-table"><thead><tr><th>m</th><th>' + esc(t('velocity')) + ' (m/s)</th><th>' + esc(t('energy')) + ' (J)</th></tr></thead><tbody>' + refRows + '</tbody></table></div>' : '') +
-      (dropRows ? '<h4>' + esc(t('dropValues')) + '</h4><div class="table-scroll"><table class="data-table"><thead><tr><th>m</th><th>cm</th></tr></thead><tbody>' + dropRows + '</tbody></table></div>' : '') +
-      '<div class="btn-row"><button class="btn btn-primary" data-action="save-override" data-type="' + type + '" data-caliber="' + esc(caliber) + '" data-name="' + esc(name) + '">' + esc(t('saveOverride')) + '</button>' +
-      (item.overridden ? '<button class="btn btn-danger" data-action="reset-override" data-type="' + type + '" data-caliber="' + esc(caliber) + '" data-name="' + esc(name) + '">' + esc(t('resetOverride')) + '</button>' : '') +
-      '<button class="btn btn-ghost" data-action="modal-close">' + esc(t('cancel')) + '</button></div>');
-  }
-
-  function collectModalFields(prefix) {
-    var out = {};
-    document.querySelectorAll('#modal-root [data-field^="' + prefix + '"]').forEach(function (el) {
-      out[el.getAttribute('data-field').slice(prefix.length)] = el.value;
-    });
-    return out;
-  }
-
-  function saveOverride(type, caliber, name) {
-    var raw = collectModalFields('ov.');
-    var fields = {
-      bcG1: num(raw.bcG1), bcG7: num(raw.bcG7), v0: num(raw.v0),
-      barrelMm: num(raw.barrelMm), g: num(raw.g), bulletLengthMm: num(raw.bulletLengthMm)
-    };
-    var refV = [], refE = [], drop = [];
-    Object.keys(raw).forEach(function (k) {
-      var m = k.match(/^refV\.(\d+)$/); if (m) refV[+m[1]] = num(raw[k]);
-      m = k.match(/^refE\.(\d+)$/); if (m) refE[+m[1]] = num(raw[k]);
-      m = k.match(/^drop\.(\d+)$/); if (m) drop[+m[1]] = num(raw[k]);
-    });
-    state.overrides[overrideKey(type, caliber, name)] = { fields: fields, refV: refV, refE: refE, drop: drop };
-    saveEnvelope(APP_ID + '.overrides', state.overrides);
-    closeModal(); renderAmmoSelects(); renderCompareSelects(); renderResults();
-    toast(t('overrideSaved'));
-  }
-
-  function openProfileModal(id) {
-    var p = null;
-    if (id) for (var i = 0; i < state.profiles.length; i++) if (state.profiles[i].id === id) p = state.profiles[i];
-    var isNew = !p;
-    if (isNew) p = { id: uid(), name: '', type: state.weaponType, caliber: state.sel[state.weaponType].caliber,
-                     barrelIn: null, twistIn: null, zeroM: null, sightHeightCm: null, bulletLengthMm: null };
-    openModal('<h2>' + esc(isNew ? t('newProfile') : t('edit')) + '</h2><div class="field-grid">' +
-      '<label class="field"><span class="field-label">' + esc(t('profileName')) + '</span><input class="input" type="text" data-field="pf.name" value="' + esc(p.name) + '"></label>' +
-      '<label class="field"><span class="field-label">' + esc(t('weaponType')) + '</span>' +
-        selectHtml('pf.type', [{ value: 'long', label: t('tabLong') }, { value: 'short', label: t('tabShort') }], p.type) + '</label>' +
-      '<label class="field"><span class="field-label">' + esc(t('caliber')) + '</span>' +
-        selectHtml('pf.caliber', calibersOf(p.type).map(function (c) { return { value: c, label: c }; }), p.caliber) + '</label>' +
-      fieldHtml(t('barrelIn'), 'pf.barrelIn', p.barrelIn, { step: '0.5', min: 0 }) +
-      fieldHtml(t('twist'), 'pf.twistIn', p.twistIn, { step: '0.5' }) +
-      fieldHtml(t('bulletLength'), 'pf.bulletLengthMm', p.bulletLengthMm, { step: '0.1', min: 1, topic: 'spindrift' }) +
-      fieldHtml(t('zero') + ' (m)', 'pf.zeroM', p.zeroM, { step: '5', min: 5, placeholder: String(defaultZero(p.type)) }) +
-      fieldHtml(t('sightHeight'), 'pf.sightHeightCm', p.sightHeightCm, { step: '0.5', min: 0 }) +
-      '</div><p class="hint">' + esc(t('barrelMmHint')) + (p.barrelIn != null ? fmt(p.barrelIn * 25.4, 0) + ' mm' : '–') + '</p>' +
-      '<p class="hint">' + esc(t('bulletLengthHint')) + '</p>' +
-      '<div class="btn-row"><button class="btn btn-primary" data-action="save-profile" data-id="' + p.id + '" data-new="' + (isNew ? '1' : '0') + '">' + esc(t('saveProfile')) + '</button>' +
-      '<button class="btn btn-ghost" data-action="modal-close">' + esc(t('cancel')) + '</button></div>');
-  }
-
-  function saveProfile(id, isNew) {
-    var raw = collectModalFields('pf.');
-    var p = {
-      id: id, name: (raw.name || '').trim() || t('newProfile'),
-      type: raw.type === 'short' ? 'short' : 'long', caliber: raw.caliber || null,
-      barrelIn: num(raw.barrelIn), twistIn: num(raw.twistIn),
-      bulletLengthMm: num(raw.bulletLengthMm),
-      zeroM: num(raw.zeroM), sightHeightCm: num(raw.sightHeightCm)
-    };
-    if (isNew === '1') state.profiles.push(p);
-    else state.profiles = state.profiles.map(function (q) { return q.id === id ? p : q; });
-    saveEnvelope(APP_ID + '.profiles', state.profiles);
-    closeModal(); renderProfiles(); renderResults();
-    toast(t('profileSaved'));
-  }
-
-  function openLogModal(id) {
-    var e = null;
-    if (id) for (var i = 0; i < state.logbook.length; i++) if (state.logbook[i].id === id) e = state.logbook[i];
-    var isNew = !e;
-    var profile = activeProfile();
-    var selA = state.dbOk ? resolveSelection(state.weaponType, state.sel[state.weaponType]) : null;
-    if (isNew) e = { id: uid(), date: new Date().toISOString().slice(0, 10),
-      weapon: profile ? profile.name : '', ammo: selA ? selA.caliber + ' · ' + selA.entry.n : '',
-      distanceM: null, groupCm: null, weather: '', note: '' };
-    openModal('<h2>' + esc(isNew ? t('newEntry') : t('edit')) + '</h2><div class="field-grid">' +
-      '<label class="field"><span class="field-label">' + esc(t('date')) + '</span><input class="input" type="date" data-field="lb.date" value="' + esc(e.date) + '"></label>' +
-      '<label class="field"><span class="field-label">' + esc(t('weapon')) + '</span><input class="input" type="text" data-field="lb.weapon" value="' + esc(e.weapon) + '"></label>' +
-      '<label class="field"><span class="field-label">' + esc(t('ammo')) + '</span><input class="input" type="text" data-field="lb.ammo" value="' + esc(e.ammo) + '"></label>' +
-      fieldHtml(t('distance') + ' (m)', 'lb.distanceM', e.distanceM, { step: '5', min: 0 }) +
-      fieldHtml(t('groupSize') + ' (cm)', 'lb.groupCm', e.groupCm, { step: '0.1', min: 0 }) +
-      '<label class="field wide"><span class="field-label">' + esc(t('weather')) + '</span><input class="input" type="text" data-field="lb.weather" value="' + esc(e.weather) + '">' +
-      '<button class="btn btn-small" data-action="log-use-weather">☁ ' + esc(t('useWeather')) + '</button></label>' +
-      '<label class="field wide"><span class="field-label">' + esc(t('note')) + '</span><textarea class="input" rows="3" data-field="lb.note">' + esc(e.note) + '</textarea></label>' +
-      '</div><div class="btn-row"><button class="btn btn-primary" data-action="save-log" data-id="' + e.id + '" data-new="' + (isNew ? '1' : '0') + '">' + esc(t('saveEntry')) + '</button>' +
-      '<button class="btn btn-ghost" data-action="modal-close">' + esc(t('cancel')) + '</button></div>');
-  }
-
-  function saveLog(id, isNew) {
-    var raw = collectModalFields('lb.');
-    var e = { id: id, date: raw.date || null, weapon: raw.weapon || '', ammo: raw.ammo || '',
-      distanceM: num(raw.distanceM), groupCm: num(raw.groupCm), weather: raw.weather || '', note: raw.note || '' };
-    if (isNew === '1') state.logbook.unshift(e);
-    else state.logbook = state.logbook.map(function (q) { return q.id === id ? e : q; });
-    saveEnvelope(APP_ID + '.logbook', state.logbook);
-    closeModal(); renderLogbook(); toast(t('entrySaved'));
-  }
-
-  /* --------------------------------------------------------------------------
-   * Toasts mit Undo
-   * ------------------------------------------------------------------------*/
-  var toastActions = {};
-  function toast(msg, actionLabel, onAction) {
-    var id = uid();
-    var tr = document.getElementById('toast-root');
-    if (!tr) return;
-    var div = document.createElement('div');
-    div.className = 'toast';
-    div.setAttribute('data-toast', id);
-    div.innerHTML = '<span>' + esc(msg) + '</span>' +
-      (actionLabel ? '<button class="btn btn-small" data-action="toast-action" data-id="' + id + '">' + esc(actionLabel) + '</button>' : '');
-    tr.appendChild(div);
-    if (onAction) toastActions[id] = onAction;
-    setTimeout(function () {
-      div.classList.add('out');
-      setTimeout(function () { div.remove(); delete toastActions[id]; }, 350);
-    }, actionLabel ? 8000 : 3500);
-  }
-
-  /* --------------------------------------------------------------------------
-   * GPS, Wetter, Kompass
-   * ------------------------------------------------------------------------*/
-  function requestGps() {
-    if (!navigator.geolocation) { toast(t('gpsError')); return; }
-    try {
-      navigator.geolocation.getCurrentPosition(function (pos) {
-        state.env.latitudeDeg = Math.round(pos.coords.latitude * 1000) / 1000;
-        state.env.lon = Math.round(pos.coords.longitude * 1000) / 1000;
-        if (pos.coords.altitude != null) state.env.altitudeM = Math.round(pos.coords.altitude);
-        state.env.locationName = 'GPS ' + pos.coords.latitude.toFixed(3) + ', ' + pos.coords.longitude.toFixed(3);
-        persistSettings(); renderCalcSection(); toast(t('gpsOk'));
-      }, function () { toast(t('gpsError')); }, { timeout: 8000, maximumAge: 60000 });
-    } catch (e) { toast(t('gpsError')); }
-  }
-
-  function applyCity(idx) {
-    var c = CITIES[idx];
-    if (!c) return;
-    state.env.latitudeDeg = c.lat;
-    state.env.lon = c.lon;
-    state.env.altitudeM = c.alt;
-    state.env.locationName = c.n + ' (' + c.c + ')';
-    persistSettings(); renderCalcSection();
-  }
-
-  function fetchWeather() {
-    var lat = num(state.env.latitudeDeg), lon = num(state.env.lon);
-    if (lat === null || lon === null) { toast(t('gpsError')); return; }
-    var url = 'https://api.open-meteo.com/v1/forecast?latitude=' + lat + '&longitude=' + lon +
-      '&current=temperature_2m,relative_humidity_2m,surface_pressure,wind_speed_10m,wind_direction_10m&wind_speed_unit=ms';
-    var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 10000) : null;
-    fetch(url, { cache: 'no-store', signal: ctrl ? ctrl.signal : undefined })
-      .then(function (r) { if (!r.ok) throw new Error('http'); return r.json(); })
-      .then(function (j) {
-        if (timer) clearTimeout(timer);
-        var c = j && j.current;
-        if (!c) throw new Error('data');
-        state.env.tempC = num(c.temperature_2m);
-        state.env.humidityPct = num(c.relative_humidity_2m);
-        state.env.pressureHpa = num(c.surface_pressure);
-        state.env.windSpeedMs = num(c.wind_speed_10m) || 0;
-        var absDir = num(c.wind_direction_10m);
-        if (absDir !== null) state.env.windAngleDeg = Math.round((absDir - (num(state.env.azimuthDeg) || 0) + 360) % 360);
-        state.lastWeather = {
-          tempC: num(c.temperature_2m), humidityPct: num(c.relative_humidity_2m),
-          pressureHpa: num(c.surface_pressure), windSpeedMs: num(c.wind_speed_10m),
-          windDirDeg: absDir, location: state.env.locationName || (lat + ',' + lon),
-          time: new Date().toLocaleTimeString(state.lang === 'de' ? 'de-DE' : 'en-US', { hour: '2-digit', minute: '2-digit' })
-        };
-        persistSettings(); renderCalcSection(); toast(t('weatherLoaded'));
-      })
-      .catch(function () { if (timer) clearTimeout(timer); toast(t('weatherError')); });
-  }
-
-  var sensorHandler = null, sensorTimer = null;
-  function sensorSnapshot() {
-    if (state.sensorRunning) return;
-    if (typeof DeviceOrientationEvent === 'undefined') { toast(t('sensorNone')); return; }
-    function start() {
-      state.sensorRunning = true; renderCalcSection();
-      var latest = null, samples = [];
-      sensorHandler = function (ev) {
-        var h = null;
-        if (typeof ev.webkitCompassHeading === 'number' && isFinite(ev.webkitCompassHeading)) h = ev.webkitCompassHeading;
-        else if (ev.alpha != null && isFinite(ev.alpha)) h = (360 - ev.alpha) % 360;
-        if (h !== null) latest = h;
-      };
-      window.addEventListener('deviceorientation', sensorHandler, true);
-      var ticks = 0;
-      sensorTimer = setInterval(function () {
-        ticks++;
-        if (latest !== null) samples.push(latest);
-        if (ticks >= 5) {
-          clearInterval(sensorTimer); sensorTimer = null;
-          window.removeEventListener('deviceorientation', sensorHandler, true);
-          sensorHandler = null; state.sensorRunning = false;
-          if (samples.length < 3) { toast(t('sensorNone')); renderCalcSection(); return; }
-          var sinSum = 0, cosSum = 0;
-          samples.forEach(function (h) { sinSum += Math.sin(h * Math.PI / 180); cosSum += Math.cos(h * Math.PI / 180); });
-          var mean = (Math.atan2(sinSum, cosSum) * 180 / Math.PI + 360) % 360;
-          var r = Math.sqrt(sinSum * sinSum + cosSum * cosSum) / samples.length;
-          var spread = r > 0.999999 ? 0 : Math.sqrt(Math.max(0, -2 * Math.log(Math.max(r, 1e-9)))) * 180 / Math.PI;
-          state.sensor = { headingDeg: mean, spreadDeg: spread, at: Date.now() };
-          renderCalcSection();
-        }
-      }, 400);
-    }
-    if (typeof DeviceOrientationEvent.requestPermission === 'function') {
-      DeviceOrientationEvent.requestPermission().then(function (res) {
-        if (res === 'granted') start(); else toast(t('sensorPermission'));
-      }).catch(function () { toast(t('sensorPermission')); });
-    } else start();
-  }
-
-  /* --------------------------------------------------------------------------
-   * Export / Import
-   * ------------------------------------------------------------------------*/
-  function exportData(what) {
-    var payload = { app: APP_ID, version: STORAGE_VERSION, type: what, exportedAt: new Date().toISOString(), data: null };
-    if (what === 'profiles') payload.data = state.profiles;
-    else if (what === 'overrides') payload.data = state.overrides;
-    else if (what === 'logbook') payload.data = state.logbook;
-    else payload.data = { profiles: state.profiles, overrides: state.overrides, logbook: state.logbook };
-    try {
-      var blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-      var a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = APP_ID + '-' + what + '-' + new Date().toISOString().slice(0, 10) + '.json';
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
-      toast(t('exportDone'));
-    } catch (e) { toast(t('importError')); }
-  }
-
-  function importFile(file) {
-    var reader = new FileReader();
-    reader.onload = function () {
-      try {
-        var j = JSON.parse(String(reader.result));
-        if (!j || j.app !== APP_ID || !j.type) throw new Error('format');
-        if (j.type === 'profiles' && Array.isArray(j.data)) {
-          state.profiles = j.data.filter(function (p) { return p && p.id && p.name; });
-          saveEnvelope(APP_ID + '.profiles', state.profiles);
-        } else if (j.type === 'overrides' && j.data && typeof j.data === 'object') {
-          state.overrides = j.data; saveEnvelope(APP_ID + '.overrides', state.overrides);
-        } else if (j.type === 'logbook' && Array.isArray(j.data)) {
-          state.logbook = j.data.filter(function (e) { return e && e.id; });
-          saveEnvelope(APP_ID + '.logbook', state.logbook);
-        } else if (j.type === 'all' && j.data) {
-          if (Array.isArray(j.data.profiles)) { state.profiles = j.data.profiles; saveEnvelope(APP_ID + '.profiles', state.profiles); }
-          if (j.data.overrides && typeof j.data.overrides === 'object') { state.overrides = j.data.overrides; saveEnvelope(APP_ID + '.overrides', state.overrides); }
-          if (Array.isArray(j.data.logbook)) { state.logbook = j.data.logbook; saveEnvelope(APP_ID + '.logbook', state.logbook); }
-        } else throw new Error('format');
-        renderProfiles(); renderLogbook(); renderAmmoSelects(); renderResults();
-        toast(t('importOk'));
-      } catch (e) { toast(t('importError')); }
-    };
-    reader.onerror = function () { toast(t('importError')); };
-    reader.readAsText(file);
-  }
-
-  /* --------------------------------------------------------------------------
-   * 4DOF-Selbsttest: Geometrie und Kanal-Konsistenz, unabhängig von der DB.
-   * ------------------------------------------------------------------------*/
-  function selfTest4() {
-    var base = {
-      v0Ms: 780, bc: 0.462, bcForm: 'g1', weightGr: 168, diameterIn: 0.308,
-      twistIn: 10, bulletLengthIn: 1.240, latitudeDeg: 47, azimuthDeg: 90, inclDeg: 0,
-      tempC: 15, pressureHpa: 1013.25, humidity: 0.5, altitudeM: 0,
-      windSpeedMs: 0, windDirDeg: 0, zeroDistanceM: 100, sightHeightIn: 4 / 2.54,
-      stepM: 50, maxDistanceM: 1000,
-      transsonic: true, coriolis: false, eotvos: false, magnus: false
-    };
-    var checks = [];
-    function at(res, d) {
-      if (!res || !res.ok) return null;
-      for (var i = 0; i < res.samples.length; i++) if (res.samples[i].distance === d) return res.samples[i];
-      return null;
-    }
-    try {
-      var r1 = B4.solve4DOF(base);
-      var r0 = B4.solve4DOF(Object.assign({}, base, { sightHeightIn: 0 }));
-      var rm = B4.solve4DOF(Object.assign({}, base, { magnus: true }));
-      var s1 = at(r1, 100), s4 = at(r1, 800), s0 = at(r0, 800), sm = at(rm, 800);
-      var geo = (s4 && s0) ? s4.dropCm - s0.dropCm : null;
-      var m2 = sm ? Math.abs(sm.windageCm - sm.spinDriftCm) : null;
-      checks.push({ label: 'drop(Z) = 0', value: s1 ? s1.dropCm : null, unit: 'cm', ok: s1 !== null && Math.abs(s1.dropCm) <= 0.01 });
-      checks.push({ label: 'Geometrie h4−h0 @800 = −28', value: geo, unit: 'cm', ok: geo !== null && Math.abs(geo + 28) <= 0.5 });
-      checks.push({ label: 'Sg (L = 1.240 in)', value: r1.sg, unit: '', ok: r1.sg !== null && Math.abs(r1.sg - 2.2921) <= 0.05 });
-      checks.push({ label: 'Spin Drift @800 (Litz)', value: sm ? sm.spinDriftCm : null, unit: 'cm', ok: sm !== null && sm.spinDriftCm >= 18 && sm.spinDriftCm <= 28 });
-      checks.push({ label: '|windage − spinDrift| = 0', value: m2, unit: 'cm', ok: m2 !== null && m2 <= 0.1 });
-    } catch (e) {
-      checks.push({ label: 'Ausnahme: ' + e.message, value: null, unit: '', ok: false });
-    }
-    var passed = checks.every(function (c) { return c.ok; });
-    return { passed: passed, checks: checks };
-  }
-
-  /* --------------------------------------------------------------------------
-   * Ereignisse
-   * ------------------------------------------------------------------------*/
-  function onClick(ev) {
-    var el = ev.target.closest('[data-action]');
-    if (!el) return;
-    var action = el.getAttribute('data-action');
-    if (action === 'modal-close' && el.classList.contains('modal-overlay') && ev.target !== el) return;
-    switch (action) {
-      case 'nav': showSection(el.getAttribute('data-section')); break;
-      case 'weapon-type': {
-        var type = el.getAttribute('data-type');
-        if (type !== state.weaponType) {
-          state.weaponType = type;
-          state.shot.zeroM = null; state.shot.sightHeightCm = null;
-          persistSettings(); renderCalcSection();
-        }
-        break;
-      }
-      case 'lexicon': openLexicon(el.getAttribute('data-topic') || 'bc'); break;
-      case 'modal-close': closeModal(); break;
-      case 'edit-loading': openLoadingEditor(el.getAttribute('data-type'), el.getAttribute('data-caliber'), el.getAttribute('data-name')); break;
-      case 'save-override': saveOverride(el.getAttribute('data-type'), el.getAttribute('data-caliber'), el.getAttribute('data-name')); break;
-      case 'reset-override':
-        delete state.overrides[overrideKey(el.getAttribute('data-type'), el.getAttribute('data-caliber'), el.getAttribute('data-name'))];
-        saveEnvelope(APP_ID + '.overrides', state.overrides);
-        closeModal(); renderAmmoSelects(); renderCompareSelects(); renderResults();
-        toast(t('overrideReset')); break;
-      case 'new-profile': openProfileModal(null); break;
-      case 'edit-profile': openProfileModal(el.getAttribute('data-id')); break;
-      case 'save-profile': saveProfile(el.getAttribute('data-id'), el.getAttribute('data-new')); break;
-      case 'apply-profile': {
-        var p = null;
-        state.profiles.forEach(function (q) { if (q.id === el.getAttribute('data-id')) p = q; });
-        if (p) {
-          state.activeProfileId = p.id;
-          state.weaponType = p.type || 'long';
-          if (p.caliber) state.sel[state.weaponType].caliber = p.caliber;
-          state.shot.zeroM = p.zeroM != null ? p.zeroM : null;
-          state.shot.sightHeightCm = p.sightHeightCm != null ? p.sightHeightCm : null;
-          persistSettings(); renderCalcSection(); renderProfiles(); toast(t('profileApplied'));
-        }
-        break;
-      }
-      case 'delete-profile': {
-        var id = el.getAttribute('data-id'), removed = null;
-        state.profiles = state.profiles.filter(function (q) { if (q.id === id) { removed = q; return false; } return true; });
-        if (state.activeProfileId === id) state.activeProfileId = null;
-        saveEnvelope(APP_ID + '.profiles', state.profiles);
-        renderProfiles(); renderResults();
-        toast(t('profileDeleted'), t('undo'), function () {
-          if (removed) { state.profiles.push(removed); saveEnvelope(APP_ID + '.profiles', state.profiles); renderProfiles(); renderResults(); toast(t('restored')); }
-        });
-        break;
-      }
-      case 'new-log': openLogModal(null); break;
-      case 'edit-log': openLogModal(el.getAttribute('data-id')); break;
-      case 'save-log': saveLog(el.getAttribute('data-id'), el.getAttribute('data-new')); break;
-      case 'log-use-weather': {
-        var w = state.lastWeather;
-        var input = document.querySelector('#modal-root [data-field="lb.weather"]');
-        if (input && w) input.value = fmt(w.tempC, 1) + ' °C, ' + fmt(w.pressureHpa, 0) + ' hPa, ' + fmt(w.humidityPct, 0) + ' %, ' + t('windFrom') + ' ' + fmt(w.windDirDeg, 0) + '° ' + fmt(w.windSpeedMs, 1) + ' m/s';
-        else if (!w) toast(t('weatherError'));
-        break;
-      }
-      case 'delete-log': {
-        var lid = el.getAttribute('data-id'), gone = null;
-        state.logbook = state.logbook.filter(function (q) { if (q.id === lid) { gone = q; return false; } return true; });
-        saveEnvelope(APP_ID + '.logbook', state.logbook);
-        renderLogbook();
-        toast(t('entryDeleted'), t('undo'), function () {
-          if (gone) { state.logbook.unshift(gone); saveEnvelope(APP_ID + '.logbook', state.logbook); renderLogbook(); toast(t('restored')); }
-        });
-        break;
-      }
-      case 'gps': requestGps(); break;
-      case 'weather': fetchWeather(); break;
-      case 'sensor': sensorSnapshot(); break;
-      case 'apply-azimuth':
-        if (state.sensor) { state.env.azimuthDeg = Math.round(state.sensor.headingDeg); persistSettings(); renderCalcSection(); }
-        break;
-      case 'export': exportData(el.getAttribute('data-what')); break;
-      case 'import': document.getElementById('import-file').click(); break;
-      case 'reset-all':
-        if (window.confirm(t('resetConfirm'))) {
-          ['settings', 'profiles', 'overrides', 'logbook'].forEach(function (k) {
-            try { localStorage.removeItem(APP_ID + '.' + k); } catch (e) {}
-          });
-          toast(t('resetDone'));
-          setTimeout(function () { location.reload(); }, 600);
-        }
-        break;
-      case 'toast-action': {
-        var fn = toastActions[el.getAttribute('data-id')];
-        if (fn) { fn(); delete toastActions[el.getAttribute('data-id')]; }
-        var te = el.closest('.toast'); if (te) te.remove();
-        break;
-      }
-    }
-  }
-
-  function onChange(ev) {
-    var el = ev.target.closest('[data-field]');
-    if (!el || el.id === 'import-file') return;
-    var field = el.getAttribute('data-field');
-    var value = el.type === 'checkbox' ? el.checked : el.value;
-    switch (field) {
-      case 'ammo.caliber':
-        state.sel[state.weaponType].caliber = value; state.sel[state.weaponType].name = null;
-        persistSettings(); renderAmmoSelects(); renderResults(); break;
-      case 'ammo.loading': {
-        var sel = resolveSelection(state.weaponType, state.sel[state.weaponType]);
-        if (sel && sel.list[+value]) state.sel[state.weaponType].name = sel.list[+value].entry.n;
-        persistSettings(); renderResults(); break;
-      }
-      case 'compareOn': state.compareOn = !!value; persistSettings(); renderCompareSelects(); renderResults(); break;
-      case 'cmp.type':
-        state.cmp.type = value; state.cmp.caliber = null; state.cmp.name = null;
-        persistSettings(); renderCompareSelects(); renderResults(); break;
-      case 'cmp.caliber':
-        state.cmp.caliber = value; state.cmp.name = null;
-        persistSettings(); renderCompareSelects(); renderResults(); break;
-      case 'cmp.loading': {
-        var cs = resolveSelection(state.cmp.type, state.cmp);
-        if (cs && cs.list[+value]) state.cmp.name = cs.list[+value].entry.n;
-        persistSettings(); renderResults(); break;
-      }
-      case 'city': if (value !== '') applyCity(+value); break;
-      case 'env.windUnit': state.env.windUnit = value; persistSettings(); renderCalcSection(); break;
-      case 'env.windSpeed': {
-        var v = num(value);
-        state.env.windSpeedMs = v === null ? 0 : (state.env.windUnit === 'kmh' ? v / 3.6 : v);
-        persistSettings(); renderResults(); break;
-      }
-      case 'env.tempC': state.env.tempC = num(value); persistSettings(); renderResults(); break;
-      case 'env.pressureHpa': state.env.pressureHpa = num(value); persistSettings(); renderResults(); break;
-      case 'env.humidityPct': state.env.humidityPct = num(value); persistSettings(); renderResults(); break;
-      case 'env.altitudeM': state.env.altitudeM = num(value); persistSettings(); renderResults(); break;
-      case 'env.latitudeDeg': state.env.latitudeDeg = num(value); persistSettings(); renderResults(); break;
-      case 'env.azimuthDeg': state.env.azimuthDeg = num(value); persistSettings(); renderResults(); break;
-      case 'env.shotAngleDeg': state.env.shotAngleDeg = num(value); persistSettings(); renderResults(); break;
-      case 'env.enableCoriolis': state.env.enableCoriolis = !!value; persistSettings(); renderResults(); break;
-      case 'env.enableEotvos': state.env.enableEotvos = !!value; persistSettings(); renderResults(); break;
-      case 'env.enableSpinDrift': state.env.enableSpinDrift = !!value; persistSettings(); renderResults(); break;
-      case 'env.enableTranssonic': state.env.enableTranssonic = !!value; persistSettings(); renderResults(); break;
-      case 'showEffects': state.showEffects = !!value; persistSettings(); renderResults(); break;
-      case 'shot.zeroDisplay': {
-        var z = num(value);
-        state.shot.zeroM = z === null ? null : (isImp() ? B.convert.ydToM(z) : z);
-        persistSettings(); renderResults(); break;
-      }
-      case 'shot.sightHeightCm': state.shot.sightHeightCm = num(value); persistSettings(); renderResults(); break;
-      case 'shot.clickUnit': state.shot.clickUnit = value; persistSettings(); renderResults(); break;
-      case 'shot.dragModel': state.shot.dragModel = value; persistSettings(); renderResults(); break;
-      case 'shot.extended': state.shot.extended = !!value; persistSettings(); renderResults(); break;
-      case 'shot.show25': state.shot.show25 = !!value; persistSettings(); renderResults(); break;
-      case 'set.lang': state.lang = value; persistSettings(); buildShell(); break;
-      case 'set.units': state.units = value; persistSettings(); buildShell(); break;
-      case 'set.theme': state.theme = value; document.getElementById('app').setAttribute('data-theme', value); persistSettings(); buildShell(); break;
-      case 'set.view': state.view = value; document.getElementById('app').setAttribute('data-view', value); persistSettings(); buildShell(); break;
-      case 'pf.type': {
-        var calSel = document.querySelector('#modal-root [data-field="pf.caliber"]');
-        if (calSel) calSel.innerHTML = calibersOf(value).map(function (c) { return '<option value="' + esc(c) + '">' + esc(c) + '</option>'; }).join('');
-        break;
-      }
-      default: break;
-    }
-  }
-
-  function onInput(ev) {
-    var el = ev.target.closest('[data-field]');
-    if (!el) return;
-    var field = el.getAttribute('data-field');
-    if (field === 'env.windAngleDeg') {
-      state.env.windAngleDeg = num(el.value) || 0;
-      var lbl = document.getElementById('wind-angle-val');
-      if (lbl) lbl.textContent = fmt(state.env.windAngleDeg, 0) + '°';
-      persistSettings(); renderResults();
-    } else if (field === 'pf.barrelIn') {
-      var hint = document.querySelector('#modal-root .hint');
-      var mm = num(el.value);
-      if (hint) hint.textContent = t('barrelMmHint') + (mm != null ? fmt(mm * 25.4, 0) + ' mm' : '–');
-    }
-  }
-
-  /* --------------------------------------------------------------------------
-   * Boot
-   * ------------------------------------------------------------------------*/
-  function boot() {
-    root = document.getElementById('app');
-    if (!root) return;
-    if (!B || !B4) {
-      root.innerHTML = '<div class="db-error" role="alert">' + esc(t('engineError')) + '</div>';
-      return;
-    }
-    restoreState();
-    validateDatabases();
-    root.setAttribute('data-theme', state.theme);
-    root.setAttribute('data-view', state.view);
-    buildShell();
-    root.addEventListener('click', onClick);
-    root.addEventListener('change', onChange);
-    root.addEventListener('input', onInput);
-    document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') closeModal(); });
-    document.getElementById('import-file').addEventListener('change', function (ev) {
-      if (ev.target.files && ev.target.files[0]) importFile(ev.target.files[0]);
-      ev.target.value = '';
-    });
-    setTimeout(function () {
-      try { state.selfTest = B.selfTest(); } catch (e) { state.selfTest = null; }
-      try { state.test4 = selfTest4(); } catch (e) { state.test4 = null; }
-      renderSettings();
-    }, 60);
-    if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
-      window.addEventListener('load', function () {
-        navigator.serviceWorker.register('./sw.js').catch(function () {});
-      });
-    }
-  }
-
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
-  else boot();
-})();
+      '<label class="field"><span
