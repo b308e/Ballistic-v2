@@ -1,16 +1,17 @@
 /* ============================================================================
-   UX-ERWEITERUNG: SEITENWIND-KORREKTUR (Windage) v2.0.0
+   UX-ERWEITERUNG: SEITENWIND-KORREKTUR (Windage) v2.0.1
    ----------------------------------------------------------------------------
-   Architektur (sauber, eine Wahrheit):
-     - app.js stellt window.SniperData bereit (berechnete Zeilen + Setup).
-     - Dieses Modul liest daraus. Es parst NICHT die Ergebnistabelle und ruft
-       NICHT selbst die Engine auf. Keine zweite Wahrheit.
-     - Korrektur: Abdrift (windageCm, + = rechts) -> mil -> Klicks.
-       Konvention: + Abdrift = Geschoss rechts => Korrektur LINKS (negativ).
-     - Eigener Trim (± Klicks), persistiert, wirkt auf alle Distanzen.
-     - Eigenes Panel mit Live-Readout der Windkomponenten, Referenzdistanz
-       und Tabelle (Distanz / Abdrift / mil / Klicks korrigiert).
-   Benötigt: app.js v2.1.0 (window.SniperData). Ohne SniperData -> Hinweis.
+   Liest window.SniperData (von app.js v2.1). Kein DOM-Parsing der Tabelle.
+   Korrektur: Abdrift (windageCm, + = rechts) -> mil -> Klicks.
+   Konvention: + Abdrift = Geschoss rechts => Korrektur LINKS (negativ).
+   Eigener Trim (± Klicks), persistiert, wirkt auf alle Distanzen.
+
+   WICHTIG (Fix gegen Observer-Kaskade):
+   JEDE DOM-Schreibung ist geguardet — auch textContent, denn das ersetzt
+   Kindknoten und loest childList-Mutationen aus. Ohne Guards schreiben sich
+   die drei UX-Module (windage/advanced/reticle) gegenseitig in eine
+   Endlosschleife, bis der Browser den Tab abbricht.
+   Zusaetzlich: Re-Entrancy-Sperre (updating) gegen rekursive Aufrufe.
    ========================================================================== */
 (function () {
   'use strict';
@@ -28,32 +29,30 @@
       if (p && isFinite(p.ref)) st.ref = p.ref;
     }
   } catch (e) {}
-
-  function save() {
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(st)); } catch (e) {}
-  }
+  function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(st)); } catch (e) {} }
 
   function DE() { return (document.documentElement.lang || 'de').toLowerCase().indexOf('de') === 0; }
   function L(de, en) { return DE() ? de : en; }
-
   function num(v) {
     if (v === null || v === undefined) return null;
     var n = parseFloat(String(v).replace(',', '.'));
     return isFinite(n) ? n : null;
   }
 
-  /* Klickwert in MIL aus dem Setup (kein Text-Parsing mehr). */
+  /* Guarded DOM-Writes: nur schreiben wenn sich der Inhalt wirklich aendert. */
+  function setHTML(el, html) { if (el && el.innerHTML !== html) el.innerHTML = html; }
+  function setText(el, txt) { if (el && el.textContent !== txt) el.textContent = txt; }
+
   function clickMil() {
     var d = window.SniperData;
     if (!d) return 0.1;
     return d.clickUnit === 'moa25' ? 0.25 * MIL_PER_MOA : 0.1;
   }
 
-  /* Anzeige-Umrechnung aus dem Setup. */
-  function isImp() { return window.SniperData && window.SniperData.units === 'imperial'; }
-  function dispDist(m) { return isImp() ? (m / 0.9144) : m; }
+  function isImp() { return !!(window.SniperData && window.SniperData.units === 'imperial'); }
+  function dispDist(m) { return isImp() ? m / 0.9144 : m; }
   function distUnit() { return isImp() ? 'yd' : 'm'; }
-  function dispLen(cm) { return isImp() ? (cm / 2.54) : cm; }
+  function dispLen(cm) { return isImp() ? cm / 2.54 : cm; }
   function lenUnit() { return isImp() ? 'in' : 'cm'; }
   function fmt1(n) { return (n === null || !isFinite(n)) ? '–' : (Math.round(n * 10) / 10).toFixed(1); }
 
@@ -83,24 +82,19 @@
     return out;
   }
 
-  /* Korrektur in Klicks: + Abdrift (rechts) => Korrektur links (negativ). */
+  /* + Abdrift (rechts) => Korrektur links (negativ). */
   function corrClicks(d, driftCm, cm) {
     if (!d || d <= 0) return null;
-    var mil = (driftCm * 10) / d;      // cm -> mil: mil = cm*10/m
+    var mil = (driftCm * 10) / d;
     return -(mil / cm);
   }
   function dirTxt(c) { return c < -0.005 ? 'L' : c > 0.005 ? 'R' : '·'; }
-  function dirLong(c) {
-    return c < -0.005 ? L('links', 'left') : c > 0.005 ? L('rechts', 'right') : L('keine', 'none');
-  }
+  function dirLong(c) { return c < -0.005 ? L('links', 'left') : c > 0.005 ? L('rechts', 'right') : L('keine', 'none'); }
 
-  /* --- Panel -------------------------------------------------------------- */
   function mountPanel() {
     if (document.getElementById('ux-windage')) return;
-    var sec = document.getElementById('sec-calc');
     var results = document.getElementById('results');
-    if (!sec || !results) return;
-    if (!document.querySelector('.result-card')) return;
+    if (!results || !document.querySelector('.result-card')) return;
 
     var card = document.createElement('div');
     card.className = 'card';
@@ -129,87 +123,114 @@
         '<tbody id="ux-wbody"></tbody></table></div>' +
       '<p class="hint">' + L('Konvention: + Abdrift = Geschoss nach rechts → Korrektur links (L). Trim + = Korrektur nach rechts, wirkt auf alle Distanzen und bleibt gespeichert.', 'Convention: + drift = bullet right → correct left (L). Trim + = correction right, applies to all distances and is saved.') + '</p>';
 
-    // Als Geschwister NACH #results einfügen: überlebt renderResults(),
-    // weil nur #results.innerHTML ersetzt wird, nicht der Elternknoten.
+    /* Als Geschwister NACH #results: ueberlebt renderResults(). */
     results.insertAdjacentElement('afterend', card);
 
     card.addEventListener('click', function (ev) {
       var t = ev.target.closest && ev.target.closest('[data-wtrim]');
-      if (t) { st.trim = Math.round((st.trim + parseFloat(t.getAttribute('data-wtrim'))) * 10) / 10; save(); updatePanel(); return; }
+      if (t) {
+        st.trim = Math.round((st.trim + parseFloat(t.getAttribute('data-wtrim'))) * 10) / 10;
+        save(); updatePanel(); return;
+      }
       if (ev.target.id === 'ux-wreset') { st.trim = 0; save(); updatePanel(); }
     });
     card.addEventListener('change', function (ev) {
-      if (ev.target.id === 'ux-wref') { st.ref = parseInt(ev.target.value, 10) || 0; save(); updatePanel(); }
+      if (ev.target.id === 'ux-wref') {
+        st.ref = parseInt(ev.target.value, 10) || 0;
+        save(); updatePanel();
+      }
     });
   }
 
+  var updating = false;   // Re-Entrancy-Sperre
+
   function updatePanel() {
-    var card = document.getElementById('ux-windage');
-    if (!card) { mountPanel(); card = document.getElementById('ux-windage'); }
-    if (!card) return;
+    if (updating) return;
+    updating = true;
+    try {
+      var card = document.getElementById('ux-windage');
+      if (!card) { mountPanel(); card = document.getElementById('ux-windage'); }
+      if (!card) return;
 
-    if (!window.SniperData) {
-      card.innerHTML = '<h3>' + L('Seitenwind-Korrektur', 'Crosswind Correction') + '</h3>' +
-        '<div class="notice notice-warn">' + L('app.js v2.1 erforderlich (window.SniperData fehlt).', 'app.js v2.1 required (window.SniperData missing).') + '</div>';
-      return;
+      if (!window.SniperData) {
+        setHTML(card, '<h3>' + L('Seitenwind-Korrektur', 'Crosswind Correction') + '</h3>' +
+          '<div class="notice notice-warn">' + L('app.js v2.1 erforderlich (window.SniperData fehlt).', 'app.js v2.1 required (window.SniperData missing).') + '</div>');
+        return;
+      }
+
+      var w = wind(), cm = clickMil(), rs = rows();
+
+      var chipHtml =
+        '<span class="chip"><span class="chip-label">' + L('Seitenwind', 'Crosswind') + '</span><span class="chip-value">' +
+          fmt1(Math.abs(w.cross)) + ' m/s ' + (w.cross > 0.01 ? L('von rechts', 'from right') : w.cross < -0.01 ? L('von links', 'from left') : '–') + '</span></span>' +
+        '<span class="chip"><span class="chip-label">' + L('Längswind', 'Head/Tail') + '</span><span class="chip-value">' +
+          fmt1(Math.abs(w.head)) + ' m/s ' + (w.head > 0.01 ? L('Gegenwind', 'head') : w.head < -0.01 ? L('Rückenwind', 'tail') : '–') + '</span></span>' +
+        '<span class="chip"><span class="chip-label">' + L('Klickwert', 'Click value') + '</span><span class="chip-value">' +
+          (Math.round(cm * 10000) / 10000) + ' mil</span></span>';
+      setHTML(document.getElementById('ux-wchips'), chipHtml);
+
+      var sel = document.getElementById('ux-wref');
+      if (sel) {
+        var opts = rs.map(function (r) {
+          return '<option value="' + r.d + '">' + Math.round(dispDist(r.d)) + ' ' + distUnit() + '</option>';
+        }).join('');
+        setHTML(sel, opts);
+        if (!st.ref || !rs.some(function (r) { return r.d === st.ref; })) {
+          st.ref = rs.length ? rs[Math.min(2, rs.length - 1)].d : 0;
+        }
+        var wantVal = String(st.ref);
+        if (sel.value !== wantVal) sel.value = wantVal;
+      }
+
+      var row = null;
+      for (var i = 0; i < rs.length; i++) if (rs[i].d === st.ref) row = rs[i];
+
+      var heroTxt, dirTxtVal;
+      if (row) {
+        var corr = corrClicks(row.d, row.drift, cm) + st.trim;
+        heroTxt = fmt1(Math.abs(corr)) + ' ' + dirTxt(corr);
+        dirTxtVal = L('Klicks nach ', 'clicks ') + dirLong(corr) + ' · ' + fmt1(Math.abs(corr) * cm) + ' mil';
+      } else {
+        heroTxt = '–';
+        dirTxtVal = L('Keine berechneten Werte – BC/V0 prüfen.', 'No computed values – check BC/V0.');
+      }
+      setText(document.getElementById('ux-whero'), heroTxt);
+      setText(document.getElementById('ux-wdir'), dirTxtVal);
+      setText(document.getElementById('ux-wtrim'), (st.trim >= 0 ? '+' : '') + fmt1(st.trim));
+
+      var bodyHtml = rs.map(function (r) {
+        var base = corrClicks(r.d, r.drift, cm);
+        if (base === null) {
+          return '<tr><td>' + Math.round(dispDist(r.d)) + '</td><td>–</td><td>–</td><td>–</td></tr>';
+        }
+        var corr = base + st.trim;
+        return '<tr><td>' + Math.round(dispDist(r.d)) + '</td><td>' + fmt1(dispLen(r.drift)) + '</td>' +
+          '<td>' + fmt1(Math.abs(base) * cm) + '</td>' +
+          '<td><span class="strong">' + fmt1(Math.abs(corr)) + ' ' + dirTxt(corr) + '</span></td></tr>';
+      }).join('') || '<tr><td colspan="4">–</td></tr>';
+      setHTML(document.getElementById('ux-wbody'), bodyHtml);
+    } finally {
+      updating = false;
     }
-
-    var w = wind(), cm = clickMil(), rs = rows();
-
-    var chips = document.getElementById('ux-wchips');
-    if (chips) chips.innerHTML =
-      '<span class="chip"><span class="chip-label">' + L('Seitenwind', 'Crosswind') + '</span><span class="chip-value">' + fmt1(Math.abs(w.cross)) + ' m/s ' + (w.cross > 0.01 ? L('von rechts', 'from right') : w.cross < -0.01 ? L('von links', 'from left') : '–') + '</span></span>' +
-      '<span class="chip"><span class="chip-label">' + L('Längswind', 'Head/Tail') + '</span><span class="chip-value">' + fmt1(Math.abs(w.head)) + ' m/s ' + (w.head > 0.01 ? L('Gegenwind', 'head') : w.head < -0.01 ? L('Rückenwind', 'tail') : '–') + '</span></span>' +
-      '<span class="chip"><span class="chip-label">' + L('Klickwert', 'Click value') + '</span><span class="chip-value">' + (Math.round(cm * 10000) / 10000) + ' mil</span></span>';
-
-    var sel = document.getElementById('ux-wref');
-    if (sel) {
-      var opts = rs.map(function (r) { return '<option value="' + r.d + '">' + Math.round(dispDist(r.d)) + ' ' + distUnit() + '</option>'; }).join('');
-      if (sel.innerHTML !== opts) sel.innerHTML = opts;
-      if (!st.ref || !rs.some(function (r) { return r.d === st.ref; })) st.ref = rs.length ? rs[Math.min(2, rs.length - 1)].d : 0;
-      sel.value = String(st.ref);
-    }
-
-    var hero = document.getElementById('ux-whero'), dir = document.getElementById('ux-wdir');
-    var row = null;
-    for (var i = 0; i < rs.length; i++) if (rs[i].d === st.ref) row = rs[i];
-    if (row) {
-      var corr = corrClicks(row.d, row.drift, cm) + st.trim;
-      if (hero) hero.textContent = fmt1(Math.abs(corr)) + ' ' + dirTxt(corr);
-      if (dir) dir.textContent = L('Klicks nach ', 'clicks ') + dirLong(corr) + ' · ' + fmt1(Math.abs(corr) * cm) + ' mil';
-    } else {
-      if (hero) hero.textContent = '–';
-      if (dir) dir.textContent = L('Keine berechneten Werte – BC/V0 prüfen.', 'No computed values – check BC/V0.');
-    }
-
-    var tb = document.getElementById('ux-wtrim');
-    if (tb) tb.textContent = (st.trim >= 0 ? '+' : '') + fmt1(st.trim);
-
-    var body = document.getElementById('ux-wbody');
-    if (body) body.innerHTML = rs.map(function (r) {
-      var base = corrClicks(r.d, r.drift, cm);
-      if (base === null) return '<tr><td>' + Math.round(dispDist(r.d)) + '</td><td>–</td><td>–</td><td>–</td></tr>';
-      var corr = base + st.trim;
-      return '<tr><td>' + Math.round(dispDist(r.d)) + '</td><td>' + fmt1(dispLen(r.drift)) + '</td>' +
-        '<td>' + fmt1(Math.abs(base) * cm) + '</td>' +
-        '<td><span class="strong">' + fmt1(Math.abs(corr)) + ' ' + dirTxt(corr) + '</span></td></tr>';
-    }).join('') || '<tr><td colspan="4">–</td></tr>';
   }
 
   /* --- Lifecycle ---------------------------------------------------------- */
-  function schedule() { requestAnimationFrame(updatePanel); }
+  var pending = false;
+  function schedule() {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(function () { pending = false; updatePanel(); });
+  }
 
-  // Panel neu mounten, wenn buildShell() den DOM neu aufbaut (Theme/Sprache/Ansicht).
   new MutationObserver(function () {
-    if (!document.getElementById('ux-windage')) mountPanel();
-    updatePanel();
+    if (!document.getElementById('ux-windage')) { mountPanel(); }
+    schedule();
   }).observe(document.getElementById('app') || document.body, { childList: true, subtree: true });
 
-  // Live-Update bei Wind-/Klickwert-Änderung (nach dem app.js-Render).
   ['input', 'change'].forEach(function (evt) {
     document.addEventListener(evt, function (ev) {
       var f = ev.target.getAttribute && ev.target.getAttribute('data-field');
-      if (f && (/wind/i.test(f) || /clickUnit/.test(f))) requestAnimationFrame(updatePanel);
+      if (f && (/wind/i.test(f) || /clickUnit/.test(f))) schedule();
     });
   });
 
