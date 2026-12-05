@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="de">
+<head><meta charset="UTF-8"><title>Test</title></head>
+<body style="background:#111;color:#eee;font-family:monospace;padding:20px">
+<h2>Lade-Test</h2>
+<pre id="out">starte…</pre>
+<script>
+var out = document.getElementById('out');
+function log(s){ out.textContent += '\n' + s; }
+window.onerror = function(msg, src, line, col){
+  log('FEHLER: ' + msg + '\n  in ' + src + ' Zeile ' + line + ':' + col);
+  return true;
+};
+</script>
+<script src="ballistics.js"></script>
+<script>log('1 ballistics.js: ' + (window.Ballistics ? 'OK' : 'FEHLT'));
+log('   cd: ' + typeof (window.Ballistics||{}).cd);
+log('   computeTrajectory: ' + typeof (window.Ballistics||{}).computeTrajectory);</script>
+<script src="ballistics-4dof.js"></script>
+<script>log('2 ballistics-4dof.js: ' + (window.Ballistics4DOF ? 'OK' : 'FEHLT'));</script>
+<script src="ammo-db-long.js"></script>
+<script>log('3 ammo-db-long.js: ' + (window.AMMO_DB_LONG ? 'OK, ' + Object.keys(window.AMMO_DB_LONG).length + ' Kaliber' : 'FEHLT'));</script>
+<script src="ammo-db-short.js"></script>
+<script>log('4 ammo-db-short.js: ' + (window.AMMO_DB_SHORT ? 'OK' : 'FEHLT'));</script>
+<script>log('fertig');</script>
+</body>
+</html>
