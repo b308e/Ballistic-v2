@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="de">
+<head><meta charset="UTF-8"><title>Test 2</title></head>
+<body style="background:#111;color:#eee;font-family:monospace;padding:20px">
+<h2>Engine-Test</h2>
+<pre id="out">starte…</pre>
+<div id="app"></div>
+<script>
+var out = document.getElementById('out');
+function log(s){ out.textContent += '\n' + s; }
+window.onerror = function(m,s,l,c){ log('FEHLER: '+m+'\n  '+s+' Zeile '+l+':'+c); return true; };
+</script>
+<script src="ballistics.js"></script>
+<script src="ballistics-4dof.js"></script>
+<script src="ammo-db-long.js"></script>
+<script src="ammo-db-short.js"></script>
+<script>
+log('Dateien geladen');
+try {
+  var t0 = performance.now();
+  var r = window.Ballistics4DOF.solve4DOF({
+    v0Ms:777, bc:0.125, bcForm:'g1', weightGr:17, diameterIn:0.172,
+    twistIn:10, latitudeDeg:0, azimuthDeg:0, inclDeg:0,
+    tempC:15, pressureHpa:1013.25, humidity:0.5, altitudeM:0,
+    windSpeedMs:0, windDirDeg:0, zeroDistanceM:100, sightHeightIn:1.5748,
+    stepM:50, maxDistanceM:300,
+    transsonic:true, coriolis:false, eotvos:false, magnus:false
+  });
+  log('.17 HMR solve4DOF: ok=' + r.ok + ', ' + (performance.now()-t0).toFixed(1) + ' ms');
+  log('  Samples: ' + (r.samples ? r.samples.length : 0));
+} catch(e){ log('solve4DOF FEHLER: ' + e.message); }
+
+try {
+  var t1 = performance.now();
+  var st = window.Ballistics.selfTest();
+  log('selfTest (alte Engine): passed=' + st.passed + ', ' + (performance.now()-t1).toFixed(1) + ' ms');
+} catch(e){ log('selfTest FEHLER: ' + e.message); }
+log('fertig — jetzt kommt app.js');
+</script>
+<script src="app.js"></script>
+<script>log('app.js durchgelaufen');</script>
+</body>
+</html>
