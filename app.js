@@ -975,5 +975,11 @@
     if (!box || !state.dbOk) return;
     var sel = resolveSelection(state.weaponType, state.sel[state.weaponType]);
     var loadings = sel ? sel.list : [];
-    box.innerHTML =
+    box.innerHTML =      '<label class="field"><span class="field-label">' + esc(t('caliber')) + '</span>' +
+      selectHtml('ammo.caliber', calibersOf(state.weaponType).map(function (c) { return { value: c, label: c }; }), sel ? sel.caliber : '') + '</label>' +
+      '<label class="field"><span class="field-label">' + esc(t('loading')) + '</span>' +
+      selectHtml('ammo.loading', loadings.map(function (l, i) {
+        return { value: i, label: l.entry.n + (l.entry.generic === true ? ' · ' + t('genericBadge') : '') + (l.overridden ? ' · ' + t('overrideActive') : '') };
+      }), sel ? sel.index : 0) + '</label>';
+  }
       '<label class="field"><span
