@@ -20,7 +20,7 @@
    ========================================================================== */
 'use strict';
 
-var CACHE_VERSION = 'sniper-v0.136';
+var CACHE_VERSION = 'sniper-v0.137';
 var CACHE_NAME = 'sniper-' + CACHE_VERSION;
 
 /* Alle App-Assets relativ zum SW-Scope (funktioniert auf GitHub Pages
