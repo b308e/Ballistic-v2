@@ -1,7 +1,7 @@
 /* ============================================================================
    sw.js — Service Worker der Sniper-Ballistik-PWA
    ----------------------------------------------------------------------------
-   Cache-Version: sniper-v0.139  (Stand: 2026-12-13, App v1.2.0)
+   Cache-Version: sniper-v0.140  (Stand: 2026-12-13, App v1.2.0)
    Strategie:
      - Navigation (HTML):  Network-first, Offline-Fallback auf gecachtes index.html
      - sw.js selbst:       Network-first, damit die Versions-Karte frisch liest
@@ -10,6 +10,11 @@
    Install ist fehlertolerant: einzelne fehlende Assets (z. B. Icons) verhindern
    nicht die Offline-Fähigkeit der Kern-App.
    WORKFLOW BEI UPDATES: CACHE_VERSION hochzählen -> pushen -> Seite neu laden.
+
+   Änderung v0.140 (2026-12-13):
+     - Langwaffen-DB auf 2026-12-13-aus-CSV-v4 aktualisiert (AmmoDB.csv des
+       Nutzers, 169 Einträge / 63 Kaliber; Merge mit dokumentierten Alt-
+       Auflösungen, 5 neue Daten-Kaliber, Komponenten .338-Gruppe)
 
    Änderung v0.139 (2026-12-13):
      - UX-Module werden wieder von index.html geladen (advanced/windage/reticle)
@@ -27,7 +32,7 @@
    ========================================================================== */
 'use strict';
 
-var CACHE_VERSION = 'sniper-v0.139';
+var CACHE_VERSION = 'sniper-v0.140';
 var CACHE_NAME = 'sniper-' + CACHE_VERSION;
 
 /* Alle App-Assets relativ zum SW-Scope (funktioniert auf GitHub Pages

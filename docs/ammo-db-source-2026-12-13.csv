@@ -1,0 +1,183 @@
+Kaliber,Hersteller,Laborierung,Geschosshersteller,Geschosstyp,Geschossgewicht_gr,Geschosslaenge_mm,BC_G1,BC_G7,V0_ms,Lauflaenge_mm,Drall_Zoll,Zero_m,Drop_50_cm,Drop_100_cm,Drop_200_cm,Drop_300_cm,V_50_ms,V_100_ms,V_200_ms,V_300_ms,V_500_ms,E_50_J,E_100_J,E_200_J,E_300_J,Quelle_URL,Vorzeichen_Quelle,Geprueft
+.204 Ruger,Norma / Hornady,V-Max 40 gr,Hornady,V-Max,40,NA,0.275,NA,1160,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,north40.com (Norma/Hornady-Daten),NA,ja
+.22 LR,Norma,Precision Match-22 40 gr LRN,Norma,Precision Match,40,NA,0.132,NA,330,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,ssusa (Norma-Daten),NA,ja
+.22-250 Rem,Norma,Oryx 55 gr,Norma,Oryx,55,NA,0.185,NA,1100,610,NA,NA,NA,NA,NA,NA,NA,NA,912,747,602,NA,NA,1497,1004,652,norma-ammunition.com,NA,ja
+.222 Rem,Norma,VerminXtreme 55 gr,Norma,VerminXtreme,55,NA,0.149,NA,940,610,NA,NA,NA,NA,NA,NA,NA,732,554,410,NA,964,552,303,163,norma-ammunition.com,NA,ja
+.223 AI,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+.223 Rem,Sellier & Bellot,FMJ 55 gr,Sellier & Bellot,FMJ,55,NA,0.259,NA,1006,600,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,varuste.net,NA,ja
+.223 Rem,Federal,Gold Medal Sierra MatchKing 77 gr,Federal,Sierra MatchKing,77,24.94,0.372,0.188,829,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,Londero Sports (Federal-Daten),NA,ja
+.223 Rem,Berger,OTM Tactical 77 gr,Berger,OTM Tactical,77,25.78,0.374,0.192,838,508,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,Berger / Champ Choice,NA,ja
+.243 Win,Lapua,Naturalis 90 gr,Lapua,Naturalis,90,28.47,0.230,NA,910,610,NA,NA,NA,NA,NA,NA,NA,776,655,NA,NA,NA,1756,1250,NA,lapua.com,NA,ja
+.243 Win,Federal,Power-Shok 100 gr Speer Hot-Cor,Federal,Speer Hot-Cor JSP,100,25.55,0.355,NA,902,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,Federal Premium,NA,ja
+.270 Wby Mag,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+.270 Win,Norma,Vulkan 156 gr,Norma,Vulkan,156,NA,0.34,NA,870,610,NA,NA,NA,NA,NA,NA,NA,781,697,619,NA,NA,3080,2456,1934,norma-ammunition.com,NA,ja
+.270 Win,Norma,TIPSTRIKE 140 gr,Norma,TIPSTRIKE,140,NA,0.48,NA,910,610,NA,NA,NA,NA,NA,NA,NA,873,809,748,NA,NA,3468,2978,2546,norma-ammunition.com,NA,ja
+.284 Win,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+.30 Carbine,Norma,Soft Point 130 gr,Norma,Soft Point,130,NA,0.204,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,xxlreloading.com (Ladedaten),NA,ja
+.30 Nosler,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+.30-06 Springfield,Norma,Oryx 180 gr,Norma,Oryx,180,NA,0.354,NA,823,610,NA,NA,NA,NA,NA,NA,NA,740,662,589,NA,NA,3203,2564,2029,norma-ammunition.com,NA,ja
+.30-06 Springfield,RWS,Evolution 185 gr,RWS,Evolution,185,32.9,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,xxl-wiederladen.de (RWS-Daten),NA,ja
+.30-06 Springfield,Federal,Premium 180 gr Nosler Partition,Federal,Nosler Partition,180,32.00,0.474,NA,823,NA,NA,100 yd,-0.25,-10.16,-36.83,-62.0,NA,766,711,658,NA,3421,2948,2529,2136,federalpremium.com,negativ=tief,ja
+.30-06 Springfield,Nosler,Trophy Grade 180 gr Partition,Nosler,Partition,180,32.00,0.474,NA,838,610,1:12,100 yd,-1.27,0,-9.65,-35.05,NA,780,725,671,620,3550,3062,2628,2244,nosler.com,negativ=tief,ja
+.30-06 Springfield,Norma,ODIN 162 gr,Norma,ODIN,162,NA,0.416,0.208,870,610,NA,NA,NA,NA,NA,NA,NA,795,725,658,NA,NA,3323,2759,2272,Zarimex / Frankonia (Norma-Daten),NA,ja
+.30-06 Springfield,Swift,High Grade 180 gr A-Frame,Swift,A-Frame,180,30.9,0.400,NA,827,599,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,xxlreloading / Brownells,NA,ja
+.30-06 Springfield,Federal,Power-Shok 180 gr Speer Hot-Cor,Federal,Speer Hot-Cor SP,180,NA,NA,NA,820,NA,NA,NA,NA,NA,NA,NA,NA,751,689,NA,NA,NA,NA,NA,NA,zbrane-kspol.cz (Federal-Daten),NA,ja
+.300 Norma Mag,Norma,Hybrid Target 230 gr HPBT,Norma,Hybrid Target,230,NA,0.743,0.367,910,660,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,schaeferdefense (Norma-Daten),NA,ja
+.300 PRC,Hornady,ELD-X 212 gr,Hornady,ELD-X,212,40.5,0.663,0.334,872,610,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,gaprecision (Hornady-Daten),NA,ja
+.300 PRC,Norma,ODIN 180 gr,Norma,ODIN,180,NA,0.462,0.231,930,610,NA,NA,NA,NA,NA,NA,NA,850,793,729,NA,NA,4325,3679,3112,norma-ammunition.com,NA,ja
+.300 PRC,Berger,Match Grade 215 gr Hybrid,Berger,Hybrid Target,215,40.59,0.691,0.354,896,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,EuroOptic / MidwayUSA (Berger-Daten),NA,ja
+.300 PRC,Federal,Terminal Ascent 210 gr,Federal,Terminal Ascent,210,NA,0.663,0.341,869,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,Federal Premium,NA,ja
+.300 PRC,Hornady,V-Match 174 gr ELD-VT,Hornady,ELD-VT,174,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,713,NA,NA,NA,NA,Schaefer Defense (Hornady-Daten),NA,ja
+.300 RUM,Norma,Bondstrike 180 gr,Norma,Bondstrike,180,NA,0.615,NA,970,610,NA,NA,NA,NA,NA,NA,NA,916,864,815,NA,NA,NA,NA,NA,norma-ammunition.com,NA,ja
+.300 WSM,Norma,ODIN 180 gr,Norma,ODIN,180,NA,0.462,0.231,890,610,NA,NA,NA,NA,NA,NA,NA,822,757,695,NA,NA,3951,3351,2824,norma-ammunition.com,NA,ja
+.300 Wby Mag,Norma,Oryx 180 gr,Norma,Oryx,180,NA,0.354,NA,990,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,magnumvadasz (Norma-Daten),NA,ja
+.300 Win Mag,Norma,ODIN 180 gr,Norma,ODIN,180,NA,0.462,0.231,905,660,NA,NA,NA,NA,NA,NA,NA,836,770,708,NA,NA,4090,3472,2931,norma-ammunition.com,NA,ja
+.300 Win Mag,RWS,Kegelspitz 165 gr,RWS,Kegelspitz,165,28.0,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,xxl-wiederladen.de (RWS-Daten),NA,ja
+.300 Win Mag,RWS,Speed Tip Professional 165 gr,RWS,Speed Tip Professional,165,33.4,0.422,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,xxl-wiederladen.de (RWS-Daten),NA,ja
+.300 Win Mag,Berger,Match Grade 185 gr Juggernaut,Berger,Juggernaut OTM,185,34.42,0.552,0.283,942,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,EuroOptic / Berger,NA,ja
+.300 Win Mag,Federal,Power-Shok 180 gr Speer Hot-Cor,Federal,Speer Hot-Cor JSP,180,NA,0.439,NA,902,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,SMKW (Federal-Daten),NA,ja
+.300 Win Mag,Swift,High Grade 180 gr A-Frame,Swift,A-Frame,180,NA,0.400,NA,916,610,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,MidwayUSA (Swift-Daten),NA,ja
+.303 British,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+.308 Win,Norma,Bondstrike 180 gr,Norma,Bondstrike,180,NA,0.615,0.308,800,610,NA,NA,NA,NA,NA,NA,NA,752,707,662,NA,NA,3308,2924,2564,norma-ammunition.com,NA,ja
+.308 Win,Norma,ODIN 150 gr,Norma,ODIN,150,NA,0.419,0.210,870,NA,NA,100 yd,NA,0,-8.89,-33.02,NA,845,802,737,676,NA,2907,2630,2219,ballisticsboard.com / norma-ammunition.com,negativ=tief,ja
+.308 Win,Norma,ODIN 162 gr,Norma,ODIN,162,NA,0.416,0.208,825,610,NA,NA,NA,NA,NA,NA,NA,753,684,619,NA,NA,2977,2460,2016,norma-ammunition.com,NA,ja
+.308 Win,Norma,Range & Training 150 gr FMJ,Norma,FMJ,150,NA,NA,NA,800,NA,NA,NA,NA,NA,NA,NA,NA,728,660,596,NA,NA,2570,2113,1723,norma-ammunition.com,NA,ja
+.308 Win,Norma,Oryx 165 gr,Norma,Oryx,165,NA,0.333,NA,NA,NA,1:15,NA,NA,NA,NA,NA,NA,NA,746,663,585,NA,NA,2978,2351,1833,apexload.pro / norma-ammunition.com,NA,ja
+.308 Win,Norma,Ecostrike 165 gr,Norma,Ecostrike,165,NA,NA,NA,790,NA,NA,NA,NA,NA,NA,NA,NA,722,657,596,NA,NA,2789,2309,1900,Waffen-Schrum,NA,ja
+.308 Win,Norma,Vulkan 180 gr,Norma,Vulkan,180,NA,NA,NA,796,NA,NA,NA,NA,NA,NA,NA,NA,705,620,541,NA,NA,2908,2260,1716,VDB-Waffen,NA,ja
+.308 Win,Hornady,International ECX 125 gr,Hornady,ECX,125,NA,NA,NA,948,NA,NA,NA,NA,NA,NA,NA,NA,777,622,485,NA,NA,2443,1569,953,Waffen-Schrum,NA,ja
+.308 Win,Hornady,Match BTHP 168 gr,Hornady,BTHP Match,168,NA,0.450,0.253,NA,NA,1:13,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,apexload.pro,NA,ja
+.308 Win,Hornady,Superformance CX 150 gr,Hornady,CX,150,NA,NA,NA,881,NA,NA,NA,NA,NA,NA,NA,NA,808,NA,NA,NA,NA,317,2645,2187,VDB-Waffen,NA,ja
+.308 Win,Sellier & Bellot,eXergy XRG 180 gr,Sellier & Bellot,eXergy XRG,180,NA,0.287,0.144,795,NA,NA,NA,-0.3,0,-15.6,-58.6,NA,752,694,600,513,NA,3415,2907,2173,sellier-bellot.cz,negativ=tief,ja
+.308 Win,Sellier & Bellot,Vollmantel 147 gr,Sellier & Bellot,FMJ,147,NA,NA,NA,850,NA,NA,NA,NA,NA,NA,NA,NA,775,704,636,NA,NA,2867,2363,1932,VDB-Waffen,NA,ja
+.308 Win,Sellier & Bellot,HPBT Match 168 gr,Sellier & Bellot,HPBT Match,168,32.0,0.458,0.231,NA,600,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,ballisticsboard.com / xxlreloading,NA,ja
+.308 Win,Federal,Premium Fusion 165 gr,Federal,Fusion,165,28.96,0.446,NA,823,NA,NA,100 yd,-0.25,-10.41,-37.34,NA,NA,799,762,704,649,NA,3511,3196,2727,federalpremium.com,negativ=tief,ja
+.308 Win,Federal,Fusion 180 gr,Federal,Fusion,180,NA,NA,NA,792,NA,NA,NA,NA,NA,NA,NA,NA,741,691,643,NA,NA,3202,2786,2414,VDB-Waffen,NA,ja
+.308 Win,Federal,Gold Medal 175 gr Sierra MatchKing,Federal,Sierra MatchKing,175,31.55,0.505,0.250,792,610,1:10-1:11.25,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,federalpremium.com,NA,ja
+.308 Win,Federal,Gold Medal 168 gr Sierra MatchKing,Federal,Sierra MatchKing,168,30.98,0.462,0.224,808,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,federalpremium.com,NA,ja
+.308 Win,Federal,Gold Medal Berger Juggernaut 185 gr,Federal,Berger Juggernaut,185,33.32,0.552,0.283,792,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,federalpremium.com,NA,ja
+.308 Win,Federal,Berger Hybrid Hunter 168 gr,Federal,Berger Hybrid Hunter,168,31.55,0.489,0.251,823,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,federalpremium.com,NA,ja
+.308 Win,Federal,Trophy Bonded Tip 180 gr,Federal,Trophy Bonded Tip,180,36.47,0.500,NA,799,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,TLO Outdoors (Federal-Daten),NA,ja
+.308 Win,Federal,Gold Dot 150 gr Speer,Federal,Speer Gold Dot SP,150,NA,0.414,NA,860,508,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,Vista Outdoor / Federal,NA,ja
+.308 Win,Fiocchi,Exacta Match 180 gr Sierra MatchKing,Fiocchi,Sierra MatchKing,180,NA,NA,0.234,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,all4shooters (Testbericht),NA,ja
+.308 Win,Nosler,Trophy Grade 168 gr AccuBond LR,Nosler,AccuBond LR,168,34.67,0.525,0.265,838,610,1:10,100 yd,-1.27,0,-9.40,-34.29,NA,785,734,685,636,NA,3357,2935,2556,nosler.com,negativ=tief,ja
+.308 Win,Nosler,Match Grade 168 gr Custom Competition,Nosler,Custom Competition,168,30.61,NA,NA,838,610,NA,NA,NA,NA,NA,NA,NA,779,722,667,NA,NA,3300,2834,2422,nosler.com,NA,ja
+.308 Win,Berger,Match Grade 175 gr OTM Tactical,Berger,OTM Tactical,175,32.03,0.512,0.263,813,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,Berger / MidwayUSA,NA,ja
+.308 Win,Speer,Hot-Cor 180 gr (Komponente),Speer,Hot-Cor Spitzer SP,180,29.59,0.441,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,Speer,NA,ja
+.308 Win,Speer,Grand Slam 165 gr (Komponente),Speer,Grand Slam SP,165,NA,0.393,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,ApexLOAD / Brownells,NA,ja
+.308 Win,Speer,Magnum Tip 150 gr (Komponente),Speer,Magnum Tip SP,150,NA,0.278,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,ApexLOAD,NA,ja
+.308 Win,Speer,Target Match 168 gr (Komponente),Speer,Target Match HPBT,168,NA,0.534,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,ApexLOAD,NA,ja
+.338 Lapua Mag,Norma,Golden Target 250 gr,Norma,Golden Target,250,NA,0.684,0.340,830,660,NA,NA,NA,NA,NA,NA,NA,785,742,701,668,NA,5000,4466,3978,norma-ammunition.com,NA,ja
+.338 Lapua Mag,RWS,Speed Tip Professional 250 gr,RWS,Speed Tip Professional,250,40.49,0.566,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,xxl-wiederladen.de (RWS-Daten),NA,ja
+.338 Lapua Mag,RWS,Target Elite Plus 250 gr,RWS,Target Elite,250,NA,NA,NA,860,650,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,RWS / VDB-Waffen,NA,ja
+.338 Lapua Mag,Sellier & Bellot,Sierra MatchKing 300 gr,Sellier & Bellot,Sierra MatchKing,300,43.94,0.760,0.382,827,597,NA,NA,NA,NA,NA,NA,NA,788,750,713,672,NA,NA,NA,NA,frankonia-b2b.com,NA,ja
+.338 Lapua Mag,Federal,Gold Medal 300 gr Sierra MatchKing,Federal,Sierra MatchKing,300,NA,NA,0.387,786,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,frankonia-b2b.com (Federal-Daten),NA,ja
+.338 Lapua Mag,Sako,MatchKing 300 gr,Sako,Sierra MatchKing,300,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,schaeferdefense,NA,ja
+.338 Lapua Mag,Swift,High Grade 250 gr A-Frame,Swift,A-Frame,250,NA,0.427,NA,884,610,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,BallisticsBoard (Swift-Daten),NA,ja
+.338 Lapua Mag,Lapua,Scenar OTM 300 gr,Lapua,Scenar,300,NA,0.736,0.368,826,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,Lapua (discontinued),NA,ja
+.338 Norma Mag,Norma,Match King 300 gr HPBT,Norma,Sierra MatchKing,300,NA,0.768,0.384,810,660,NA,NA,NA,NA,NA,NA,NA,772,734,698,NA,NA,NA,NA,NA,norma-ammunition.com,NA,ja
+.338 Win Mag,Norma,GTX HPBT 250 gr,Norma,GTX,250,NA,0.684,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,norma-ammunition.com (Geschossdaten),NA,ja
+.338 Win Mag,Swift,A-Frame 250 gr,Swift,A-Frame,250,NA,0.427,NA,782,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,Darmok Firearms (Swift-Daten),NA,ja
+.357 Mag (Langwaffe),Norma,FMJ Range & Training 158 gr,Norma,FMJ,158,NA,NA,NA,395,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,norma-ammunition.com,NA,ja
+.375 CheyTac,Desert Tech,DTM Match 352 gr OTM,Desert Tech,DTM Match,352,NA,0.89,NA,939,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,eurooptic.com,NA,ja
+.375 CheyTac,CheyTac,Balanced Flight 350 gr,CheyTac,Balanced Flight,350,NA,0.988,NA,905,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,cheytac.com,NA,ja
+.375 H&H Mag,Federal,Safari 300 gr A-Frame,Federal,A-Frame,300,32.05,0.325,NA,747,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,Federal Premium / Grafs,NA,ja
+.375 H&H Mag,Swift,High Grade 300 gr A-Frame,Swift,A-Frame,300,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,Grafs,NA,ja
+.375 H&H Mag,Speer,Nitrex 285 gr Grand Slam,Speer,Grand Slam SP,285,NA,0.354,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,Speer-Liste,NA,ja
+.408 CheyTac,CheyTac,Balanced Flight 419 gr,CheyTac,Balanced Flight,419,NA,0.949,NA,839,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,cheytac.com,NA,ja
+.416 Barrett,Barrett / Hornady,A-Tip Match 500 gr,Barrett,Hornady A-Tip Match,500,NA,0.976,0.492,869,914,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,barrett.net,NA,ja
+.416 Rem Mag,Federal,Safari 400 gr A-Frame,Federal,A-Frame,400,35.51,0.367,NA,732,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,Federal Premium,NA,ja
+.416 Rigby,Federal,Safari 400 gr A-Frame,Federal,A-Frame,400,35.51,0.367,NA,717,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,Grafs,NA,ja
+.44 Mag (Langwaffe),Hornady,LEVERevolution FTX 225 gr,Hornady,FTX,225,NA,0.145,NA,430,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,hornady.com,NA,ja
+.45 Colt (Langwaffe),NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+.45-70 Gov,Barnes,VOR-TX TSX 300 gr Flat Nose,Barnes,TSX,300,26.62,0.163,NA,587,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,schaeferdefense (Barnes-Daten),NA,ja
+.458 Win Mag,Federal,Safari 500 gr A-Frame,Federal,A-Frame,500,36.55,0.361,NA,637,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,The Ammo Source (Federal-Daten),NA,ja
+.50 BMG,Desert Tech,Premium Match 750 gr Tipped Match,Desert Tech,Hornady Tipped Match,750,NA,1.050,0.581,823,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,deserttech.com,NA,ja
+.50 BMG,PMC,Bronze 660 gr FMJ-BT,PMC,FMJ-BT,660,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,628,NA,NA,NA,NA,PMC / Schaefer Defense,NA,ja
+10mm Auto (Langwaffe),Hornady,Custom XTP 180 gr,Hornady,XTP,180,15.85,NA,NA,360,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,cheaperthandirt (Hornady-Daten),NA,ja
+26 Nosler,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+28 Nosler,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+5.56x45 NATO,Norma,Tactical (SS109) 62 gr,Norma,SS109,62,NA,NA,NA,921,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,normausa.com,NA,ja
+6.5 Creedmoor,Norma,ODIN 120 gr,Norma,ODIN,120,NA,0.35,NA,880,610,NA,NA,NA,NA,NA,NA,NA,791,708,630,NA,NA,2442,1955,1547,norma-ammunition.com,NA,ja
+6.5 Creedmoor,Federal,Gold Medal Sierra MatchKing 140 gr,Federal,Sierra MatchKing,140,33.02,0.535,0.261,907,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,Londero Sports (Federal-Daten),NA,ja
+6.5 Creedmoor,Federal,Terminal Ascent 130 gr,Federal,Terminal Ascent,130,36.09,0.532,0.263,853,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,federalpremium.com,NA,ja
+6.5 Creedmoor,Federal,Nosler AccuBond LR 142 gr,Federal,Nosler AccuBond LR,142,36.83,0.625,0.315,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,federalpremium.com,NA,ja
+6.5 Creedmoor,Federal,Barnes LRX 127 gr,Federal,Barnes LRX,127,35.61,NA,0.229,945,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,federalpremium.com,NA,ja
+6.5 Creedmoor,Federal,Berger Elite Hunter 156 gr,Federal,Berger Elite Hunter,156,38.40,NA,0.347,884,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,federalpremium.com,NA,ja
+6.5 Creedmoor,Federal,Fusion Tipped 155 gr,Federal,Fusion Tipped,155,37.59,NA,0.307,884,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,federalpremium.com,NA,ja
+6.5 Creedmoor,Federal,Power-Shok JSP 140 gr,Federal,JSP,140,32.03,0.439,NA,831,610,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,Palmetto State Armory (Federal-Daten),NA,ja
+6.5 Creedmoor,Federal,Gold Medal Berger Hybrid 140 gr,Federal,Berger Hybrid Target,140,35.74,0.607,0.311,838,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,Federal/Berger; MidwayUSA; GA Precision,NA,ja
+6.5 Creedmoor,Gorilla Ammunition,142 gr Sierra MatchKing,Gorilla,Sierra MatchKing,142,35.1,0.626,0.303,792,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,Gorilla Ammunition / xxlreloading,NA,ja
+6.5 Creedmoor,Nosler,Ballistic Tip Hunting 140 gr,Nosler,Ballistic Tip,140,34.29,0.509,0.253,808,610,1:8,100 yd,-1.27,0,-10.67,-37.85,NA,755,704,655,596,NA,2586,2249,1948,nosler.com,negativ=tief,ja
+6.5 Creedmoor,Berger,Match Grade 144 gr LR Hybrid,Berger,LR Hybrid Target,144,35.89,0.655,0.336,863,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,Berger-Katalog; Creedmoor Sports,NA,ja
+6.5 PRC,Federal,Terminal Ascent 130 gr,Federal,Terminal Ascent,130,36.09,0.532,0.263,922,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,federalpremium.com,NA,ja
+6.5 PRC,Lapua,MaxRT 144 gr OTM,Lapua,MaxRT,144,NA,0.670,0.335,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,lapua.com (Geschossdaten),NA,ja
+6.5 PRC,Weatherby,156 gr Berger Elite Hunter,Weatherby,Berger Elite Hunter,156,38.40,0.679,0.347,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,673,NA,NA,NA,NA,Weatherby,NA,ja
+6.5 PRC,Remington,Premier Match 140 gr Berger OTM,Remington,Berger OTM,140,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,671,NA,NA,NA,NA,Remington,NA,ja
+6.5 PRC,Nosler,120 gr Expansion Tip,Nosler,E-Tip,120,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,666,NA,NA,NA,NA,Nosler,NA,ja
+6.5 PRC,Nosler,140 gr Ballistic Tip,Nosler,Ballistic Tip,140,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,622,NA,NA,NA,NA,Nosler,NA,ja
+6.5-284 Norma,Norma,Golden Target 130 gr,Norma,Golden Target,130,NA,NA,NA,935,NA,NA,NA,NA,NA,NA,NA,NA,875,NA,NA,NA,NA,NA,NA,NA,norma-ammunition.com,NA,ja
+6.5x47 Lapua,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+6.5x55 SE,Norma,Jaktmatch 124 gr,Norma,Jaktmatch,124,NA,0.331,NA,820,610,NA,NA,NA,NA,NA,NA,NA,730,646,568,NA,NA,2132,1669,1290,norma-ammunition.com,NA,ja
+6.5x55 SE,Norma,ODIN 120 gr,Norma,ODIN,120,NA,0.393,0.175,860,610,NA,NA,NA,NA,NA,NA,NA,782,708,638,NA,NA,2385,1955,1588,norma-ammunition.com / GetBallistic,NA,ja
+6mm BR,Lapua,Scenar-L 90 gr,Lapua,Scenar-L,90,NA,0.434,0.216,900,670,NA,NA,NA,NA,NA,NA,NA,828,759,693,NA,NA,1988,1671,1393,lapua.com,NA,ja
+6mm BR,Lapua,Scenar-L 105 gr,Lapua,Scenar-L,105,NA,0.472,0.236,815,670,NA,NA,NA,NA,NA,NA,NA,752,692,634,NA,NA,1924,1627,1367,lapua.com,NA,ja
+6mm Creedmoor,Federal,Gold Medal 107 gr Sierra MatchKing,Federal,Sierra MatchKing,107,32.00,0.547,0.271,914,610,1:8,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,federalpremium.com,NA,ja
+6mm Creedmoor,Hornady,Match 108 gr ELD Match,Hornady,ELD Match,108,31.8,0.536,0.270,902,610,1:8.5,100 m,-0.9,0,-8.8,-33.4,NA,888,844,788,734,NA,2758,2493,2172,hornady.com / hubertuspro,negativ=tief,ja
+6mm Creedmoor,Nosler,Match Grade 115 gr RDF HPBT,Nosler,RDF,115,NA,0.634,0.278,884,610,1:7.5,100 yd,-1.27,0,-7.87,-28.96,NA,838,793,749,665,NA,2614,2342,2091,nosler.com,negativ=tief,ja
+6mm Creedmoor,Nosler,Match Grade 105 gr RDF HPBT,Nosler,RDF,105,NA,0.571,0.280,930,610,1:8,NA,NA,NA,NA,NA,NA,877,826,776,728,NA,2616,2318,2048,nosler.com,NA,ja
+6mm Creedmoor,Berger,Match Grade 105 gr Hybrid,Berger,Hybrid Target,105,31.90,0.536,0.275,902,660,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,Berger; Schaefer Defense; Grafs,NA,ja
+6mm Dasher,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+6mm ARC,Hornady,Match 108 gr ELD Match,Hornady,ELD Match,108,31.8,0.536,0.270,838,368,NA,NA,NA,NA,NA,NA,NA,661,616,573,NA,NA,NA,NA,NA,hornady.com,NA,ja
+6mm A-Tip Match,Hornady,110 gr A-Tip (Komponente),Hornady,A-Tip Match,110,33.07,0.604,0.304,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,snipershide (Hornady-Direktauskunft),NA,ja
+6.5mm A-Tip Match,Hornady,153 gr A-Tip (Komponente),Hornady,A-Tip Match,153,38.10,0.704,0.355,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,65creedmoor.com / Ultimate Reloader,NA,ja
+7.62x39,Sellier & Bellot,FMJ 124 gr,Sellier & Bellot,FMJ,124,NA,NA,NA,738,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,vdb-waffen.de,NA,ja
+7.62x51 NATO,Norma,Oryx 165 gr,Norma,Oryx,165,NA,0.333,NA,835,NA,NA,NA,NA,NA,NA,NA,NA,746,663,585,NA,NA,2978,2351,1833,zarimex.eu (Norma-Daten),NA,ja
+7.62x54R,Sellier & Bellot,SP 180 gr,Sellier & Bellot,SP,180,NA,0.305,0.153,800,730,NA,NA,NA,NA,NA,NA,NA,704,615,532,NA,NA,2899,2212,1657,moskovhunt.com (S&B-Daten),NA,ja
+7mm PRC,Hornady,ELD Match 180 gr,Hornady,ELD Match,180,NA,0.796,0.401,906,610,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,hornady.com,NA,ja
+7mm PRC,Nosler,Trophy Grade 175 gr AccuBond LR,Nosler,AccuBond LR,175,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,701,NA,NA,NA,NA,Nosler,NA,ja
+7mm PRC,Nosler,Match Grade 185 gr RDF,Nosler,RDF,185,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,692,NA,NA,NA,NA,Nosler,NA,ja
+7mm PRC,Nosler,Ballistic Tip Hunting 160 gr,Nosler,Ballistic Tip,160,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,686,NA,NA,NA,NA,Nosler,NA,ja
+7mm PRC,Fiocchi,Hyperformance Hunt 150 gr Barnes TTSX,Fiocchi,Barnes TTSX,150,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,631,NA,NA,NA,NA,Fiocchi,NA,ja
+7mm PRC,Barnes,VOR-TX LR 160 gr LRX BT,Barnes,LRX BT,160,NA,0.608,0.293,930,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,TalusCamo (Herstellerdaten),NA,ja
+7mm PRC,Federal,Terminal Ascent 155 gr,Federal,Terminal Ascent,155,NA,0.586,NA,945,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,TalusCamo (Herstellerdaten),NA,ja
+7mm PRC,Berger,Elite Hunter 175 gr,Berger,Elite Hunter,175,NA,0.656,0.336,890,610,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,TalusCamo (Herstellerdaten),NA,ja
+7mm Rem Mag,Norma,Bondstrike 165 gr,Norma,Bondstrike,165,NA,0.632,0.313,910,660,NA,NA,NA,NA,NA,NA,NA,859,810,762,NA,NA,3948,3510,3106,norma-ammunition.com,NA,ja
+7mm Rem Mag,Remington,Premier Scirocco 150 gr,Remington,Scirocco Bonded,150,NA,0.533,NA,948,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,Remington,NA,ja
+7mm Rem Mag,HSM,Trophy Gold 168 gr VLD,HSM,Berger VLD Hunting,168,36.40,0.628,NA,938,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,MidwayUSA; HSM,NA,ja
+7mm SAUM,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+7mm WSM,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+7mm Backcountry,Federal,Terminal Ascent 155 gr,Federal,Terminal Ascent,155,NA,0.586,0.300,1006,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,federalpremium.com,NA,ja
+7mm Backcountry,Federal,Terminal Ascent 170 gr,Federal,Terminal Ascent,170,41.17,NA,0.325,914,508,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,C-A-L Ranch / NRA (Federal-Daten),NA,ja
+7x64 Brenneke,Norma,Oryx 11 g,Norma,Oryx,170,NA,0.324,NA,840,610,NA,NA,NA,NA,NA,NA,NA,749,663,583,NA,NA,3086,2418,1869,norma-ammunition.com,NA,ja
+8x57 IS,Lapua,Naturalis 180 gr,Lapua,Naturalis,180,31.5,0.357,0.179,820,600,NA,NA,NA,NA,NA,NA,NA,737,NA,NA,NA,NA,3177,NA,NA,lapua.com,NA,ja
+8x68 S,Norma,TIPSTRIKE 180 gr,Norma,TIPSTRIKE,180,NA,0.361,NA,910,610,NA,NA,NA,NA,NA,NA,NA,822,739,661,NA,NA,3953,3195,2556,norma-ammunition.com,NA,ja
+9.3x62,Norma,ODIN 230 gr,Norma,ODIN,230,NA,0.472,0.236,805,610,NA,NA,NA,NA,NA,NA,NA,742,682,625,NA,NA,NA,NA,NA,norma-ammunition.com / BallisticsBoard,NA,ja
+9.3x62,Federal,Safari 286 gr A-Frame,Federal,A-Frame,286,33.50,0.385,NA,719,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,Federal Premium; GetBallistic,NA,ja
+9.3x62,Speer,Hot-Cor 270 gr (Ladedaten),Speer,Hot-Cor Semi-Spitzer,270,NA,NA,NA,778,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,5291,NA,NA,Wiederladedaten (keine Fabrikmunition),NA,ja
+9.3x74 R,Norma,ODIN 230 gr,Norma,ODIN,230,NA,0.472,0.236,785,610,NA,NA,NA,NA,NA,NA,NA,723,664,607,NA,NA,NA,NA,NA,Frankonia / BallisticsBoard,NA,ja
+9.3x74 R,Federal,Safari 286 gr A-Frame,Federal,A-Frame,286,33.50,0.385,NA,719,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,Federal Premium,NA,ja
+9mm Luger (Langwaffe),NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA
+.17 HMR,Hornady,V-Max 17 gr,Hornady,V-Max,17,NA,0.125,NA,777,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,frankonia-b2b.com (Hornady-Daten),NA,ja
+.260 Rem,Federal,Gold Medal 142 gr Sierra MatchKing,Federal,Sierra MatchKing,142,NA,0.545,0.274,838,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,Sportsman's Warehouse / Miwall Corp,NA,ja
+.280 Rem,Norma,WHITETAIL 150 gr,Norma,Whitetail,150,NA,0.341,NA,850,610,NA,NA,NA,NA,NA,NA,NA,764,NA,NA,NA,NA,NA,NA,NA,norma-ammunition.com,NA,ja
+.280 Rem,Norma,TIPSTRIKE 160 gr,Norma,TIPSTRIKE,160,NA,0.51,0.253,850,610,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,174,norma-ammunition.com,NA,ja
+.30-30 Win,Norma,Whitetail SP 150 gr,Norma,Whitetail,150,NA,0.217,NA,720,NA,NA,NA,NA,NA,NA,NA,NA,596,486,396,NA,NA,1723,1146,761,norma-ammunition.com,NA,ja
+.35 Whelen,Hornady,Superformance SP 200 gr,Hornady,InterLock,200,NA,0.282,NA,887,610,NA,NA,NA,NA,NA,NA,NA,788,696,610,NA,NA,4037,3146,2420,hornady.com,NA,ja
+.450 Bushmaster,Hornady,FTX 250 gr,Hornady,FTX,250,23.4,0.210,NA,671,NA,NA,NA,NA,NA,NA,NA,NA,561,NA,NA,NA,NA,2548,NA,NA,hornady.com,NA,ja
+.257 Roberts,Norma,American PH SP 100 gr,Norma,SP,100,NA,NA,NA,925,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,sportsmans.com (Norma-Daten),NA,ja
+6.5 Grendel,Hornady,ELD Match 123 gr,Hornady,ELD Match,123,NA,0.506,NA,786,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,caliberatlas.com (Hornady-Daten),NA,ja
+.25-06 Rem,Hornady,American Whitetail InterLock BTSP 117 gr,Hornady,InterLock BTSP,117,NA,0.391,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,hornady.com,NA,ja
+RDF,Nosler,RDF 6mm 115gr (Komponente),Nosler,RDF,115,34.29,0.634,0.312,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,MidwayUSA,NA,ja
+RDF,Nosler,RDF 6.5mm 150gr (Komponente),Nosler,RDF,150,38.23,0.670,0.342,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,nosler.com,NA,ja
+RDF,Nosler,RDF .308 175gr (Komponente),Nosler,RDF,175,33.78,0.536,0.270,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,nosler.com,NA,ja
+AccuBond LR,Nosler,AccuBond LR .308 168gr (Komponente),Nosler,AccuBond LR,168,34.67,0.525,0.265,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,nosler.com,NA,ja
+AccuBond LR,Nosler,AccuBond LR .308 190gr (Komponente),Nosler,AccuBond LR,190,37.59,0.597,0.301,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,nosler.com,NA,ja
+Ballistic Tip,Nosler,Ballistic Tip 6.5mm 140gr (Komponente),Nosler,Ballistic Tip,140,34.29,0.509,0.253,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,International Shooting Supplies,NA,ja
+Custom Competition,Nosler,Custom Competition .308 168gr (Komponente),Nosler,Custom Competition,168,30.61,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,xxlreloading,NA,ja
+Partition,Nosler,Partition .308 180gr (Komponente),Nosler,Partition,180,32.00,0.474,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,BallisticsBoard,NA,ja
+Sierra MatchKing,Sierra,142gr SMK (Komponente),Sierra,MatchKing,142,35.05,0.626,0.303,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,grafs.com / xxlreloading,NA,ja
+Sierra MatchKing,Sierra,300gr SMK (Komponente),Sierra,MatchKing,300,43.18,0.755,0.383,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,apexload.pro / brasscases.eu,NA,ja
+Sierra MatchKing,Sierra,168gr SMK (Komponente),Sierra,MatchKing,168,30.98,0.462,0.224,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,federalpremium.com (Federal-Daten),NA,ja
+Sierra MatchKing,Sierra,175gr SMK (Komponente),Sierra,MatchKing,175,31.55,0.505,0.250,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,federalpremium.com (Federal-Daten),NA,ja
+Sierra MatchKing,Sierra,107gr SMK (Komponente),Sierra,MatchKing,107,32.00,0.547,0.271,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,federalpremium.com (Federal-Daten),NA,ja
