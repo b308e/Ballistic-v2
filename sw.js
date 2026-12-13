@@ -1,7 +1,7 @@
 /* ============================================================================
    sw.js — Service Worker der Sniper-Ballistik-PWA
    ----------------------------------------------------------------------------
-   Cache-Version: sniper-v0.136  (Stand: 2026-12-05, App v1.2.0)
+   Cache-Version: sniper-v0.139  (Stand: 2026-12-13, App v1.2.0)
    Strategie:
      - Navigation (HTML):  Network-first, Offline-Fallback auf gecachtes index.html
      - sw.js selbst:       Network-first, damit die Versions-Karte frisch liest
@@ -10,6 +10,13 @@
    Install ist fehlertolerant: einzelne fehlende Assets (z. B. Icons) verhindern
    nicht die Offline-Fähigkeit der Kern-App.
    WORKFLOW BEI UPDATES: CACHE_VERSION hochzählen -> pushen -> Seite neu laden.
+
+   Änderung v0.139 (2026-12-13):
+     - UX-Module werden wieder von index.html geladen (advanced/windage/reticle)
+     - ux-bluetooth.js neu im Precache; app.js rendert #bt-settings und ruft
+       runOnBoot()/refresh() (Modul-Vertrag ux-bluetooth.js)
+     - app.js: IIFE-Scope-Fix (Boot-Absturz durch Render-Funktionen außerhalb
+       der Closure behoben)
 
    Änderung v0.135 (App v1.2.0):
      - ballistics-4dof.js in den Precache aufgenommen (4DOF-Engine v2.1.0,
@@ -20,7 +27,7 @@
    ========================================================================== */
 'use strict';
 
-var CACHE_VERSION = 'sniper-v0.138';
+var CACHE_VERSION = 'sniper-v0.139';
 var CACHE_NAME = 'sniper-' + CACHE_VERSION;
 
 /* Alle App-Assets relativ zum SW-Scope (funktioniert auf GitHub Pages
@@ -39,6 +46,7 @@ var PRECACHE_ASSETS = [
   './ux-advanced.js',
   './ux-windage.js',
   './ux-reticle.js',
+  './ux-bluetooth.js',
   './manifest.json',
   './sw.js',
   './icon-192.png',

@@ -981,7 +981,9 @@
       selectHtml('ammo.loading', loadings.map(function (l, i) {
         return { value: i, label: l.entry.n + (l.entry.generic === true ? ' · ' + t('genericBadge') : '') + (l.overridden ? ' · ' + t('overrideActive') : '') };
       }), sel ? sel.index : 0) + '</label>';
-  }  function openModal(html) {
+  }
+
+  function openModal(html) {
     document.getElementById('modal-root').innerHTML = '<div class="modal-overlay" data-action="modal-close"><div class="modal" role="dialog" aria-modal="true">' +
       '<button class="modal-x" data-action="modal-close" aria-label="' + esc(t('close')) + '">✕</button>' + html + '</div></div>';
   }
@@ -1440,6 +1442,8 @@
     root.setAttribute('data-theme', state.theme);
     root.setAttribute('data-view', state.view);
     buildShell();
+    /* ux-bluetooth.js: Boot-Nachlauf gemäß Modul-Vertrag (Noop ohne Web Bluetooth). */
+    if (window.UXBluetooth && window.UXBluetooth.runOnBoot) window.UXBluetooth.runOnBoot();
     root.addEventListener('click', onClick);
     root.addEventListener('change', onChange);
     root.addEventListener('input', onInput);
@@ -1460,7 +1464,6 @@
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
-})();
 
   function renderCompareSelects() {
     var box = document.getElementById('compare-selects');
@@ -1588,5 +1591,9 @@
       '<button class="btn" data-action="export" data-what="all">⬇ ' + esc(t('exportAll')) + '</button>' +
       '<button class="btn btn-primary" data-action="import">⬆ ' + esc(t('importData')) + '</button>' +
       '<button class="btn btn-danger" data-action="reset-all">🗑 ' + esc(t('resetAll')) + '</button></div></div>' +
+      '<div class="card" id="bt-settings"></div>' +
       '<div class="card"><p class="hint">' + esc(t('disclaimer')) + '</p></div>';
+    /* Bluetooth-Modul (ux-bluetooth.js) füllt den Platzhalter nach jedem Re-Render. */
+    if (window.UXBluetooth && window.UXBluetooth.refresh) window.UXBluetooth.refresh();
   }
+})();

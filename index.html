@@ -16,7 +16,7 @@
     3. ammo-db-long.js    (externe Langwaffen-DB, später durch echte DB ersetzbar)
     4. ammo-db-short.js   (externe Kurzwaffen-DB, später durch echte DB ersetzbar)
     5. app.js             (Anwendung; ruft window.Ballistics.computeTrajectory auf)
-    6. ux-advanced.js / ux-windage.js / ux-reticle.js (UX-Module)
+    6. ux-advanced.js / ux-windage.js / ux-reticle.js / ux-bluetooth.js (UX-Module)
 
   Kein async/defer: Die Reihenfolge muss synchron und garantiert sein.
 
@@ -96,5 +96,11 @@
   <script src="ammo-db-long.js"></script>
   <script src="ammo-db-short.js"></script>
   <script src="app.js"></script>
+  <!-- UX-Module: laden NACH app.js, mounten selbstständig (MutationObserver auf #app).
+       ux-bluetooth.js erwartet #bt-settings-Platzhalter + runOnBoot/refresh aus app.js. -->
+  <script src="ux-advanced.js"></script>
+  <script src="ux-windage.js"></script>
+  <script src="ux-reticle.js"></script>
+  <script src="ux-bluetooth.js"></script>
 </body>
 </html>
