@@ -1,0 +1,17 @@
+﻿Spalte,Einheit,Pflicht,Anmerkung
+kaliber,–,ja,exakt gleicher String wie in META
+laborierung,–,ja,"Hersteller + Gewicht, z. B. „Sierra 168gr SMK"""
+gewicht_gr,grain,ja,
+bc_g1,lb/in²,nein,nur Herstellerwert
+bc_g7,lb/in²,nein,nicht aus G1 rechnen
+v0_ms,m/s,ja für Rechnung,
+lauflaenge_mm,mm,ja wenn v0,sonst ist v0 nicht interpretierbar
+geschosslaenge_mm,mm,für Sg/Spin Drift,"aus Datenblatt, nicht schätzen"
+drall_zoll,Zoll,nein,"kommt ins Waffenprofil, nicht in die DB"
+zero_m,m,ja wenn Drop-Tabelle,
+drop_50/100/…,cm,nein,Vorzeichen der Quelle notieren!
+v_50/100/…,m/s,nein,
+e_50/100/…,J,nein,
+quelle_url,–,ja,
+vorzeichen_quelle,–,ja,"„negativ=tief"" oder „positiv=tief"""
+geprueft,ja/nein,ja,
