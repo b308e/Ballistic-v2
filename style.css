@@ -1638,3 +1638,357 @@ input[type="date"].input { font-family: var(--font-num); }
 }
 .version-row:last-child { border-bottom: 0; padding-bottom: 0; }
 .version-row b { font-family: var(--font-num); color: var(--text); font-weight: 600; text-align: right; }
+
+/* ============================================================================
+   19) Startbildschirm (home) — Hero-Turm, Wind, Wetter & Kompakt-Chart
+   ----------------------------------------------------------------------------
+   Vertrag (Coder 1 / ux-advanced): .home-grid, .hero-panel, .profile-chip-bar,
+   .hero-turret, .turret-readouts, .turret-box, .turret-elev, .turret-wind,
+   .turret-label, .turret-num, .turret-sub, .hero-dist, .hero-dist-val,
+   .hero-wind-panel, .hero-weather-panel, .weather-chips, .hero-actions,
+   .chart-compact, #hero-drop-slot, #hero-windage-slot.
+
+   Nur neue, auf den Startbildschirm gescopte Regeln: keine bestehenden
+   Selektoren (.card, .chart-wrap, .wind-dial, .btn, .main ...) werden
+   global umdefiniert. Der Bottomnav-Schutz bleibt die bestehende
+   .main-Regel (padding-bottom: calc(var(--nav-h) + 118px + safe-area)),
+   der Home-Content wird hier nicht dagegen verschoben/abgeschnitten.
+   Farben ausschliesslich ueber die Bestands-Variablen (--surface, --line,
+   --text-dim, --amber, --blue ...), damit Light Theme automatisch greift.
+   ========================================================================== */
+
+/* --- Layout: Mobile 1-spaltig, Desktop ab 900px 2-spaltig --- */
+.home-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas:
+    "profile"
+    "turret"
+    "wind"
+    "weather"
+    "chart";
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+.home-grid > * { min-width: 0; }
+.home-grid .card { margin-bottom: 0; } /* Gap des Grids ersetzt Kartenabstand auf dem Home-Screen */
+
+@media (min-width: 900px) {
+  .home-grid {
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+    grid-template-areas:
+      "profile profile"
+      "turret wind"
+      "weather wind"
+      "chart chart";
+    gap: 12px;
+    align-items: start;
+  }
+}
+
+/* --- Panels (Karten-Optik des Bestands, kompaktere Padding) --- */
+.hero-panel {
+  position: relative;
+  min-width: 0;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  background: linear-gradient(180deg, var(--surface) 0%, color-mix(in srgb, var(--surface) 88%, var(--bg)) 100%);
+  box-shadow: var(--shadow);
+  color: var(--text);
+}
+.hero-turret { grid-area: turret; }
+.hero-wind-panel { grid-area: wind; }
+.hero-weather-panel { grid-area: weather; }
+.chart-compact { grid-area: chart; padding: 12px 14px; margin-bottom: 0; }
+
+/* --- Touch-Basis auf dem Home-Screen (scoped, bricht btn-small ausserhalb nicht) --- */
+.home-grid button,
+.home-grid .btn { min-height: 44px; }
+.home-grid .input { min-height: 44px; }
+
+/* --- Profilzeile --- */
+.profile-chip-bar {
+  grid-area: profile;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.profile-chip-bar .chip { min-width: 0; }
+/* Profilzeile als Teil eines Hero-Panels: keine doppelte Karte */
+.hero-panel .profile-chip-bar {
+  padding: 0;
+  margin: 0 0 10px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* --- Turm-Korrekturen (Elevation Amber, Windage Blau) --- */
+.turret-readouts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  min-width: 0;
+}
+.turret-box {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-s);
+  background: var(--bg-deep);
+  color: var(--text);
+}
+.turret-elev {
+  border-color: color-mix(in srgb, var(--amber) 45%, transparent);
+  background: var(--amber-soft);
+  color: var(--amber, #f5a524);
+}
+.turret-wind {
+  border-color: color-mix(in srgb, var(--blue) 45%, transparent);
+  background: var(--blue-soft);
+  color: var(--blue, #4287f5);
+}
+.turret-label {
+  font-size: 0.66rem;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+.turret-num {
+  font-family: var(--font-num);
+  font-size: clamp(2.4rem, 9vw, 3.6rem);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.05;
+  letter-spacing: -0.01em;
+  color: inherit;
+  min-width: 0;
+}
+.turret-sub {
+  font-family: var(--font-num);
+  font-size: 0.72rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+  color: var(--text-dim);
+}
+
+/* --- Distanz-Steuerung --- */
+.hero-dist {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+  min-width: 0;
+}
+.hero-dist .btn,
+.hero-dist button {
+  flex: none;
+  min-width: 48px;
+  min-height: 48px;
+  font-size: 1.15rem;
+}
+.hero-dist-val {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: center;
+  font-family: var(--font-num);
+  font-size: clamp(1.5rem, 6vw, 2.1rem);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  color: var(--text);
+}
+.hero-dist .range,
+.hero-dist input[type="range"] {
+  flex: 1 1 120px;
+  height: 48px;
+  min-height: 48px;
+  margin: 0;
+  padding: 0;
+}
+.hero-dist .range::-webkit-slider-runnable-track,
+.hero-dist input[type="range"]::-webkit-slider-runnable-track { height: 8px; }
+.hero-dist .range::-webkit-slider-thumb,
+.hero-dist input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 32px;
+  height: 32px;
+  margin-top: -12px;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 3px solid var(--amber);
+  box-shadow: 0 0 0 4px var(--amber-soft), 0 0 14px rgba(245, 165, 36, 0.5);
+}
+.hero-dist .range::-moz-range-track,
+.hero-dist input[type="range"]::-moz-range-track { height: 8px; }
+.hero-dist .range::-moz-range-thumb,
+.hero-dist input[type="range"]::-moz-range-thumb {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 3px solid var(--amber);
+  box-shadow: 0 0 0 4px var(--amber-soft), 0 0 14px rgba(245, 165, 36, 0.5);
+}
+
+/* --- Wind-Panel: Kompass-Dial kompakt (nur hier gescopet) --- */
+.hero-wind-panel .wind-layout {
+  flex-wrap: nowrap;
+  gap: 12px;
+  min-width: 0;
+}
+.hero-wind-panel .wind-dial {
+  width: 150px;
+  height: 150px;
+  flex: none;
+}
+.hero-wind-panel .wind-side { gap: 8px; min-width: 0; }
+.hero-wind-panel .input { min-height: 44px; }
+.hero-wind-panel .dial-quick .btn-small { min-width: 44px; min-height: 44px; }
+.hero-wind-panel .hint { margin: 0; }
+@media (min-width: 900px) {
+  .hero-wind-panel .wind-dial { width: 170px; height: 170px; }
+}
+@media (max-width: 340px) {
+  .hero-wind-panel .wind-layout { flex-wrap: wrap; }
+}
+
+/* --- Wetter-Panel & Aktionen --- */
+.weather-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  min-width: 0;
+}
+.weather-chips .chip {
+  flex: 1 1 104px;
+  min-width: 0;
+  padding: 5px 8px;
+}
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+  min-width: 0;
+}
+.hero-actions .btn,
+.hero-actions button { flex: 1 1 128px; min-height: 44px; }
+
+/* --- Kompaktes Drop-Chart (Bestands-.chart-wrap bleibt ausserhalb unveraendert) --- */
+.chart-compact .chart-wrap { height: 200px; }
+.chart-compact.ux-chart .chart-wrap { height: 200px; }
+.chart-compact .chart-head { margin-bottom: 8px; }
+.chart-compact .chart-controls { gap: 6px; margin-bottom: 8px; }
+.chart-compact .chart-controls .input { height: 44px; min-height: 44px; font-size: 13px; }
+.chart-compact .chart-controls .btn-small { min-height: 44px; }
+.chart-compact .hint { margin: 6px 0 0; }
+#hero-drop-slot .chart-wrap { height: 200px; }
+
+/* --- Slots: kein eigenes Layout, nur Abstand --- */
+#hero-drop-slot { grid-area: chart; min-width: 0; margin: 0; padding: 0; }
+#hero-windage-slot { min-width: 0; margin-top: 10px; padding: 0; }
+#hero-drop-slot:empty,
+#hero-windage-slot:empty { display: none; }
+
+/* --- Fokus-Zustaende auf dem Home-Screen --- */
+.home-grid button:focus-visible,
+.home-grid .btn:focus-visible,
+.home-grid .input:focus-visible,
+.home-grid input:focus-visible,
+.home-grid select:focus-visible,
+.home-grid .wind-dial:focus-visible,
+.hero-panel button:focus-visible,
+.hero-panel .input:focus-visible,
+.chart-compact button:focus-visible,
+.chart-compact .input:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+
+/* --- Reduzierte Bewegung (keine neuen Animationen auf dem Home-Screen) --- */
+@media (prefers-reduced-motion: reduce) {
+  .home-grid *,
+  .home-grid *::before,
+  .home-grid *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ============================================================================
+   20) Integrations-Kompaktierung (Architekt, 2026-12-15)
+   --------------------------------------------------------------------------
+   Browser-Abnahme (1000x700): Turm-Panel, Wetter und Chart lagen zu tief.
+   Ziele: Drop-Box neben Elevation/Windage (3 Spalten statt Umbruch),
+   keine Zahlen-Umbrueche, bei niedriger Viewport-Hoehe alles kompakter,
+   damit Wetter + Turm + Wind auf dem ersten Bildschirm ohne Scrollen
+   sichtbar sind (Chart darf knapp darunter beginnen).
+   ========================================================================== */
+.turret-num { white-space: nowrap; }
+.hero-turret .turret-readouts { align-items: stretch; }
+
+@media (min-width: 900px) {
+  .hero-turret .turret-readouts { grid-template-columns: repeat(3, 1fr); }
+  .hero-weather-panel .field-grid { grid-template-columns: repeat(4, 1fr); }
+}
+
+.hero-weather-panel h3 { margin-bottom: 6px; }
+.hero-weather-panel .field { margin: 0; }
+.hero-weather-panel .input { padding: 6px 8px; }
+.weather-chips { margin-bottom: 6px; }
+.hero-actions .btn { min-height: 40px; }
+
+/* Niedrige Fenster (z. B. 700px Hoehe): alles eine Stufe kompakter */
+@media (max-height: 820px) {
+  .home-grid { gap: 8px; }
+  .hero-panel { padding: 10px 12px; }
+  .hero-panel h3 { margin-bottom: 6px; }
+  .turret-num { font-size: clamp(1.9rem, 6.5vw, 2.7rem); }
+  .turret-box { padding: 8px 10px; }
+  .hero-dist { margin-bottom: 8px; }
+  .hero-wind-panel .wind-dial,
+  .hero-wind-panel .wind-dial svg { width: 136px; height: 136px; }
+  #hero-windage-slot .card { padding: 8px 10px; }
+  .chart-compact .chart-wrap,
+  #hero-drop-slot .chart-wrap { height: 148px; }
+  .chart-compact .chart-controls { margin: 4px 0; }
+}
+
+/* ============================================================================
+   21) Integrations-Fix Runde 2 (Browser-Abnahme 1000x700)
+   --------------------------------------------------------------------------
+   - Turm-Zahlen an 3-Spalten-Boxen (~170px) angepasst (vorher Ueberlauf
+     "122.9 cm" / "41 HOCH" ausserhalb der Box).
+   - Wetter-Chips duplizieren exakt die Felder darunter -> nur noch die
+     Dichtehoehe-Zeile (letzter Chip, hat kein Feld) wird angezeigt.
+   - Wetter-Felder erzwungen 4-spaltig (hoehere Spezifitaet).
+   ========================================================================== */
+.hero-turret .turret-num { font-size: clamp(1.4rem, 6vw, 2.3rem); }
+
+@media (min-width: 900px) {
+  .hero-turret .turret-num { font-size: clamp(1.4rem, 2.6vw, 1.9rem); }
+  .home-grid .hero-weather-panel .field-grid { grid-template-columns: repeat(4, 1fr) !important; }
+}
+
+.hero-weather-panel .weather-chips .chip:not(:last-child) { display: none; }
+.hero-weather-panel .weather-chips .chip:last-child { flex: 1 1 auto; }
+
+@media (max-height: 820px) {
+  .chart-compact .chart-wrap,
+  #hero-drop-slot .chart-wrap { height: 118px; }
+}

@@ -180,7 +180,34 @@
     g7Fallback: ['Drag-Modell automatisch gewechselt, weil der gewählte BC fehlt.', 'Drag model switched automatically because the selected BC is missing.'],
     refZeroUnknown: ['Zero unbekannt', 'Zero unknown'], windFrom: ['Wind von', 'Wind from'],
     exportDone: ['Export erstellt.', 'Export created.'],
-    seedNote: ['Erstinitialisierung: Beispiel-Einträge angelegt.', 'First run: example entries created.']
+    seedNote: ['Erstinitialisierung: Beispiel-Einträge angelegt.', 'First run: example entries created.'],
+    sgLowNotice: ['Geschoss möglicherweise instabil bei diesem Drall (Sg < 1.3).', 'Bullet may be unstable with this twist (Sg < 1.3).'],
+    dropReference: ['Drop Referenz', 'Drop reference'],
+    barrelDeltaCol: ['Δ Lauf', 'Δ barrel'],
+    twistDir: ['Drallrichtung R/L', 'Twist direction R/L'],
+    twistRight: ['R (rechts)', 'R (right)'], twistLeft: ['L (links)', 'L (left)'],
+    copyAndEdit: ['Kopieren & Editieren', 'Copy & edit'],
+    customName: ['Name der eigenen Laborierung', 'Name of the custom load'],
+    customSaved: ['Eigene Laborierung gespeichert.', 'Custom load saved.'],
+    ownPrefix: ['Eigene: ', 'Custom: '],
+    bcEstimate: ['BC aus Messwerten schätzen', 'Estimate BC from measurements'],
+    bcFromMeasurements: ['(aus Messwerten)', '(from measurements)'],
+    bcEstimateFailed: ['BC-Schätzung fehlgeschlagen.', 'BC estimation failed.'],
+    bcEstimateUnavailable: ['BC-Schätzung nicht verfügbar (Modul fehlt).', 'BC estimation unavailable (module missing).'],
+    measVelocities: ['Messwerte (optional)', 'Measurements (optional)'],
+    v100: ['v100 (m/s) Messwert', 'v100 (m/s) measured'],
+    v200: ['v200 (m/s) Messwert', 'v200 (m/s) measured'],
+    v300: ['v300 (m/s) Messwert', 'v300 (m/s) measured'],
+    navHome: ['Start', 'Home'],
+    changeWeaponAmmo: ['Waffe & Patrone ändern', 'Change rifle & ammo'],
+    heroDistance: ['Distanz', 'Distance'],
+    heroElevation: ['Turm Höhe', 'Elevation'],
+    heroWindage: ['Turm Seite', 'Windage'],
+    heroDrop: ['Bullet Drop', 'Bullet drop'],
+    heroDrift: ['Drift', 'Drift'],
+    heroUp: ['HOCH', 'UP'],
+    heroLeft: ['LINKS', 'LEFT'],
+    heroRight: ['RECHTS', 'RIGHT']
   };
 
   function t(key) {
@@ -297,6 +324,7 @@
         var q = Object.assign({}, p);
         if (v < 2 && q.barrelIn == null && q.barrelMm != null) q.barrelIn = q.barrelMm / 25.4;
         if (q.twistIn == null) q.twistIn = null;
+        if (q.twistDir !== 'L' && q.twistDir !== 'R') q.twistDir = 'R';
         if (q.sightHeightCm == null) q.sightHeightCm = null;
         if (q.bulletLengthMm == null) q.bulletLengthMm = null;
         return q;
@@ -321,7 +349,7 @@
    * Zustand
    * ------------------------------------------------------------------------*/
   var state = {
-    lang: 'de', units: 'metric', theme: 'dark', view: 'auto', section: 'calc',
+    lang: 'de', units: 'metric', theme: 'dark', view: 'auto', section: 'home',
     weaponType: 'long',
     sel: { long: { caliber: null, name: null }, short: { caliber: null, name: null } },
     compareOn: false, cmp: { type: 'long', caliber: null, name: null },
@@ -333,9 +361,9 @@
       enableSpinDrift: false, enableTranssonic: true,
       locationName: null, lon: null
     },
-    shot: { zeroM: null, sightHeightCm: null, clickUnit: 'mil01', dragModel: 'G1', extended: false, show25: false },
+    shot: { zeroM: null, sightHeightCm: null, clickUnit: 'mil01', dragModel: 'G1', extended: false, show25: false, homeDistM: 500 },
     showEffects: false,
-    profiles: [], activeProfileId: null, overrides: {}, logbook: [],
+    profiles: [], activeProfileId: null, overrides: {}, customAmmo: {}, logbook: [],
     lastWeather: null, sensor: null, sensorRunning: false,
     selfTest: null, test4: null, dbOk: false, dbIssues: []
   };
@@ -363,11 +391,16 @@
       if (d.cmp) state.cmp = Object.assign(state.cmp, d.cmp);
       if (d.env) state.env = Object.assign(state.env, d.env);
       if (d.shot) state.shot = Object.assign(state.shot, d.shot);
+      /* Migration: Startbildschirm-Distanz (wird als Teil von shot mitpersistiert). */
+      if (state.shot.homeDistM == null) state.shot.homeDistM = 500;
     }
     var p = loadEnvelope(APP_ID + '.profiles');
     state.profiles = p && Array.isArray(p.data) ? p.data : [];
     var o = loadEnvelope(APP_ID + '.overrides');
     state.overrides = o && o.data && typeof o.data === 'object' ? o.data : {};
+    var ca = loadEnvelope(APP_ID + '.customAmmo');
+    state.customAmmo = ca && ca.data && typeof ca.data === 'object' ? ca.data : {};
+    (state.profiles || []).forEach(function (p) { if (p.twistDir !== 'L' && p.twistDir !== 'R') p.twistDir = 'R'; });
     var l = loadEnvelope(APP_ID + '.logbook');
     state.logbook = l && Array.isArray(l.data) ? l.data : [];
     if (!l) seedLogbook();
@@ -420,6 +453,22 @@
   function calibersOf(type) { return state.dbOk ? Object.keys(dbOf(type) || {}) : []; }
   function overrideKey(type, caliber, name) { return type + '::' + caliber + '::' + name; }
 
+  function applyOverrideFields(merged, ov) {
+    if (!ov || !ov.fields) return;
+    ['bcG1', 'bcG7', 'v0', 'barrelMm', 'g', 'bulletLengthMm'].forEach(function (k) {
+      if (k in ov.fields) merged[k] = ov.fields[k];
+    });
+    if (ov.refV && merged.ref && Array.isArray(merged.ref.v)) {
+      ov.refV.forEach(function (v, idx) { if (idx < merged.ref.v.length) merged.ref.v[idx] = v; });
+    }
+    if (ov.refE && merged.ref && Array.isArray(merged.ref.e)) {
+      ov.refE.forEach(function (v, idx) { if (idx < merged.ref.e.length) merged.ref.e[idx] = v; });
+    }
+    if (ov.drop && merged.dropCm && Array.isArray(merged.dropCm.values)) {
+      ov.drop.forEach(function (v, idx) { if (idx < merged.dropCm.values.length) merged.dropCm.values[idx] = v; });
+    }
+  }
+
   function loadingsOf(type, caliber) {
     if (!state.dbOk) return [];
     var base = (dbOf(type) || {})[caliber];
@@ -427,23 +476,24 @@
     var list = base.map(function (e, i) {
       var merged = JSON.parse(JSON.stringify(e));
       var ov = state.overrides[overrideKey(type, caliber, e.n)];
-      var overridden = false;
-      if (ov && ov.fields) {
-        overridden = true;
-        ['bcG1', 'bcG7', 'v0', 'barrelMm', 'g', 'bulletLengthMm'].forEach(function (k) {
-          if (k in ov.fields) merged[k] = ov.fields[k];
-        });
-        if (ov.refV && merged.ref && Array.isArray(merged.ref.v)) {
-          ov.refV.forEach(function (v, idx) { if (idx < merged.ref.v.length) merged.ref.v[idx] = v; });
-        }
-        if (ov.refE && merged.ref && Array.isArray(merged.ref.e)) {
-          ov.refE.forEach(function (v, idx) { if (idx < merged.ref.e.length) merged.ref.e[idx] = v; });
-        }
-        if (ov.drop && merged.dropCm && Array.isArray(merged.dropCm.values)) {
-          ov.drop.forEach(function (v, idx) { if (idx < merged.dropCm.values.length) merged.dropCm.values[idx] = v; });
-        }
-      }
+      var overridden = !!(ov && ov.fields);
+      if (overridden) applyOverrideFields(merged, ov);
       return { entry: merged, overridden: overridden, baseIndex: i };
+    });
+    /* Eigene Laborierungen (customAmmo-Envelope, Key wie overrideKey) zur DB-Liste mergen. */
+    Object.keys(state.customAmmo || {}).forEach(function (key) {
+      var parts = key.split('::');
+      if (parts.length < 3 || parts[0] !== type || parts[1] !== caliber) return;
+      var cName = parts.slice(2).join('::');
+      var stored = state.customAmmo[key];
+      if (!stored || typeof stored !== 'object') return;
+      var merged = JSON.parse(JSON.stringify(stored));
+      if (!merged.n) merged.n = cName;
+      merged.custom = true;
+      var ov = state.overrides[overrideKey(type, caliber, merged.n)];
+      var overridden = !!(ov && ov.fields);
+      if (overridden) applyOverrideFields(merged, ov);
+      list.push({ entry: merged, overridden: overridden, baseIndex: base.length + list.length, custom: true });
     });
     list.sort(function (a, b) {
       return (a.entry.generic === true ? 0 : 1) - (b.entry.generic === true ? 0 : 1) || a.baseIndex - b.baseIndex;
@@ -500,6 +550,16 @@
   function defaultZero(type) { return type === 'short' ? 25 : 100; }
   function defaultSight(type) { return type === 'short' ? 2.5 : 4; }
 
+  /* Lauflaengen-Korrektur der Mündungsgeschwindigkeit (Punkt 4.1):
+   * schnelle Pulver/Kaliber ~0.8 m/s pro mm Lauflaengen-Differenz, sonst 0.4.
+   * Geklemmt auf ±50 m/s. Ohne Profil-Lauflaenge oder ohne v0 unveraendert. */
+  function barrelCorrectedV0(entryV0, barrelRefMm, profileBarrelMm, caliber) {
+    if (entryV0 == null || profileBarrelMm == null) return entryV0;
+    var faktor = /223|6\.5|6mm|243|224|6 CM/i.test(String(caliber || '')) ? 0.8 : 0.4;
+    var delta = Math.max(-50, Math.min(50, (profileBarrelMm - barrelRefMm) * faktor));
+    return entryV0 + delta;
+  }
+
   function calcFor(sel) {
     if (!sel) return null;
     var e = sel.entry;
@@ -511,7 +571,8 @@
       noV0: e.v0 == null,
       rows: [], res: null, g7Fallback: false, noLength: false, errors: [], warnings: [],
       sg: null, atmo: null, reachedM: null, transsonicM: null, subsonicM: null,
-      bcUsed: null, dragModel: 'G1', muzzleEnergyJ: null, zeroM: null, sightHeightCm: null
+      bcUsed: null, dragModel: 'G1', muzzleEnergyJ: null, zeroM: null, sightHeightCm: null,
+      v0Used: null, v0Ref: null, barrelRefMm: null, barrelUserMm: null, barrelDeltaMs: null, refRows: null
     };
     if (out.refOnly || out.noV0) return out;
 
@@ -528,9 +589,16 @@
     var zeroM = state.shot.zeroM != null ? state.shot.zeroM : defaultZero(sel.type);
     var sightCm = state.shot.sightHeightCm != null ? state.shot.sightHeightCm : defaultSight(sel.type);
     var maxRange = sel.type === 'short' ? 100 : (state.shot.extended ? 1000 : 300);
+    var homeDistM = num(state.shot.homeDistM);
+    if (homeDistM != null) maxRange = Math.max(maxRange, sel.type === 'short' ? Math.min(homeDistM, 100) : homeDistM);
     var weightGr = num(e.g);
     var diamIn = num(meta.diameterInch);
-    var twistIn = profile && profile.twistIn != null ? num(profile.twistIn) : null;
+    var twistRaw = profile && profile.twistIn != null ? num(profile.twistIn) : null;
+    var twistIn = twistRaw !== null ? (profile.twistDir === 'L' ? -Math.abs(twistRaw) : Math.abs(twistRaw)) : null;
+    var profileBarrelMm = profile && profile.barrelIn != null ? profile.barrelIn * 25.4 : null;
+    var barrelRefMm = num(e.barrelMm) != null ? num(e.barrelMm) : 600;
+    var v0Ref = num(e.v0);
+    var v0Used = barrelCorrectedV0(v0Ref, barrelRefMm, profileBarrelMm, sel.caliber);
 
     var lengthMm = num(e.bulletLengthMm);
     if (lengthMm === null && profile && profile.bulletLengthMm != null) lengthMm = num(profile.bulletLengthMm);
@@ -539,7 +607,7 @@
     out.noLength = !canSg;
 
     var inputs = {
-      v0Ms: num(e.v0), bc: bc, bcForm: form,
+      v0Ms: v0Used, bc: bc, bcForm: form,
       weightGr: weightGr !== null ? weightGr : 1,
       diameterIn: diamIn !== null ? diamIn : 0.308,
       twistIn: twistIn !== null && twistIn !== 0 ? twistIn : 10,
@@ -566,6 +634,11 @@
     out.sightHeightCm = sightCm;
     out.bcUsed = bc;
     out.dragModel = model;
+    out.v0Used = v0Used;
+    out.v0Ref = v0Ref;
+    out.barrelRefMm = barrelRefMm;
+    out.barrelUserMm = profileBarrelMm;
+    out.barrelDeltaMs = (v0Used !== null && v0Ref !== null) ? v0Used - v0Ref : null;
     out.muzzleEnergyJ = weightGr !== null ? 0.5 * weightGr * GRAIN_TO_KG * inputs.v0Ms * inputs.v0Ms : null;
 
     var res;
@@ -616,6 +689,18 @@
         energyJ: energyJ, elevMil: elevMil, elevMoa: elevMoa, clicks: clicks
       });
     });
+
+    /* Punkt 5 (Daten für Coder 2): nur bei Lauflaengen-Korrektur eine zweite
+     * Bahn mit der DB-Referenz-v0 rechnen und die Drops als refRows ablegen. */
+    if (v0Used !== null && v0Ref !== null && v0Used !== v0Ref) {
+      try {
+        var refInputs = Object.assign({}, inputs, { v0Ms: v0Ref });
+        var refRes = B4.solve4DOF(refInputs);
+        if (refRes && refRes.ok === true && Array.isArray(refRes.samples)) {
+          out.refRows = refRes.samples.map(function (s) { return { d: s.distance, dropCm: s.dropCm }; });
+        }
+      } catch (err) { out.refRows = null; }
+    }
     return out;
   }
 
@@ -677,6 +762,8 @@
     if (!calcOut) return '';
     var sel = calcOut.sel, e = sel.entry;
     var maxRange = sel.type === 'short' ? 100 : (state.shot.extended ? 1000 : 300);
+    var homeDistM = num(state.shot.homeDistM);
+    if (homeDistM != null) maxRange = Math.max(maxRange, sel.type === 'short' ? Math.min(homeDistM, 100) : homeDistM);
     var refs = refMap(e, sel.type === 'short' && state.shot.show25);
     var drops = dropMap(e);
     var canCalc = calcOut.rows.length > 0 && !calcOut.refOnly && !calcOut.noV0 && calcOut.errors.length === 0;
@@ -703,11 +790,22 @@
     if (canCalc && calcOut.sg !== null && calcOut.sg > 4 && state.env.enableSpinDrift) {
       notices += '<div class="notice notice-warn">' + esc(t('sgRangeNotice')) + '</div>';
     }
-    if (calcOut.warnings.length) notices += '<div class="notice notice-muted">' + esc(calcOut.warnings.join(' · ')) + '</div>';
+    if (canCalc && calcOut.sg !== null && calcOut.sg < 1.3) {
+      notices += '<div class="notice notice-warn">' + esc(t('sgLowNotice')) + '</div>';
+    }
+    /* Die Engine meldet Sg < 1.3 bereits roh in warnings — hier herausfiltern,
+     * damit genau eine (i18n-)Warnung steht und nichts doppelt erscheint. */
+    var uiWarnings = (calcOut.warnings || []).filter(function (w) {
+      return !/Gyroskopische Stabilitaet kritisch/.test(w);
+    });
+    if (uiWarnings.length) notices += '<div class="notice notice-muted">' + esc(uiWarnings.join(' · ')) + '</div>';
 
     var showFx = state.showEffects;
     var clickLabel = state.shot.clickUnit === 'moa25' ? '¼ MOA' : '0.1 MIL';
     var calcRows = '', refRows = '';
+    var showRefDrop = !!(calcOut.refRows && calcOut.refRows.length);
+    var refDropMap = {};
+    if (showRefDrop) calcOut.refRows.forEach(function (rr) { refDropMap[rr.d] = rr.dropCm; });
 
     grid.forEach(function (d) {
       var r = rowAt(calcOut, d);
@@ -719,6 +817,10 @@
           '<td class="num">' + dispVel(ok ? r.v : null) + diffBadge(ok ? r.v : null, ref.v) + '</td>' +
           '<td class="num">' + dispEn(ok ? r.energyJ : null) + diffBadge(ok ? r.energyJ : null, ref.e) + '</td>' +
           '<td class="num strong">' + dispLen(ok ? r.dropCm : null) + '</td>' +
+          (showRefDrop
+            ? '<td class="num">' + dispLen(d in refDropMap ? refDropMap[d] : null) + '</td>' +
+              '<td class="num">' + dispLen(ok && r.dropCm != null && (d in refDropMap) && refDropMap[d] != null ? r.dropCm - refDropMap[d] : null) + '</td>'
+            : '') +
           '<td class="num">' + fmt(ok ? r.time : null, 3) + '</td>' +
           '<td class="num">' + dispLen(ok ? r.windageCm : null) + '</td>' +
           (showFx
@@ -749,13 +851,18 @@
         '<th>' + esc(t('velocity')) + ' (' + velUnit() + ')</th>' +
         '<th>' + esc(t('energy')) + ' (' + enUnit() + ')</th>' +
         '<th>' + esc(t('drop')) + ' (' + lenUnit() + ')</th>' +
+        (showRefDrop
+          ? '<th>' + esc(t('dropReference')) + ' (' + lenUnit() + ')</th>' +
+            '<th>' + esc(t('barrelDeltaCol')) + ' (' + lenUnit() + ')</th>'
+          : '') +
         '<th>' + esc(t('time')) + ' (s)</th>' +
         '<th>' + esc(t('drift')) + ' (' + lenUnit() + ')</th>' + fxHead +
         '<th>' + esc(t('clicks')) + ' (' + clickLabel + ')</th></tr></thead><tbody>' +
         '<tr class="muzzle-row"><td class="num">0</td>' +
-        '<td class="num">' + dispVel(e.v0) + '</td>' +
+        '<td class="num">' + dispVel(calcOut.v0Used != null ? calcOut.v0Used : e.v0) + '</td>' +
         '<td class="num">' + dispEn(calcOut.muzzleEnergyJ) + '</td>' +
         '<td class="num">' + dispLen(calcOut.sightHeightCm) + '</td>' +
+        (showRefDrop ? '<td class="num">–</td><td class="num">–</td>' : '') +
         '<td class="num">0.000</td><td class="num">' + dispLen(0) + '</td>' +
         (showFx ? '<td class="num">–</td><td class="num">–</td><td class="num">–</td>' : '') +
         '<td class="num">–</td></tr>' +
@@ -783,7 +890,7 @@
     var chips =
       chip('BC ' + calcOut.dragModel, fmt(calcOut.bcUsed, 3)) +
       chip(t('weight'), fmt(e.g, 0) + ' gr') +
-      chip('V0', dispVel(e.v0) + ' ' + velUnit()) +
+      chip('V0', dispVel(calcOut.v0Used != null ? calcOut.v0Used : e.v0) + ' ' + velUnit()) +
       chip(t('bulletLength'), e.bulletLengthMm != null ? fmt(e.bulletLengthMm, 1) + ' mm' :
         (prof && prof.bulletLengthMm != null ? fmt(prof.bulletLengthMm, 1) + ' mm (Profil)' : '–')) +
       chip(t('miller'), calcOut.sg !== null ? fmt(calcOut.sg, 2) + ' · ' + t(cls) : '–') +
@@ -836,6 +943,7 @@
       '<div><h1>' + esc(t('appTitle')) + '</h1><span class="tagline">' + esc(t('tagline')) + '</span></div></div></header>' +
       (state.dbOk ? '' : '<div class="db-error" role="alert">' + esc(t('dbError')) + '</div>') +
       '<main class="main">' +
+      '<section class="section" id="sec-home"></section>' +
       '<section class="section" id="sec-calc"></section>' +
       '<section class="section" id="sec-profiles"></section>' +
       '<section class="section" id="sec-log"></section>' +
@@ -843,12 +951,13 @@
       '</main>' +
       '<div class="disclaimer-bar"><span>' + esc(t('disclaimer')) + '</span></div>' +
       '<nav class="bottomnav">' +
-      navBtn('calc', '⌖', t('navCalc')) + navBtn('profiles', '🗂', t('navProfiles')) +
+      navBtn('home', '🎯', t('navHome')) + navBtn('calc', '⌖', t('navCalc')) + navBtn('profiles', '🗂', t('navProfiles')) +
       navBtn('log', '✎', t('navLog')) + navBtn('settings', '⚙', t('navSettings')) +
       '</nav>' +
       '<div id="modal-root"></div><div id="toast-root" aria-live="polite"></div>' +
       '<input type="file" id="import-file" accept="application/json,.json" hidden>';
     renderCalcSection(); renderProfiles(); renderLogbook(); renderSettings();
+    renderHomeSection();
     showSection(state.section);
   }
 
@@ -859,7 +968,10 @@
 
   function showSection(sec) {
     state.section = sec;
-    ['calc', 'profiles', 'log', 'settings'].forEach(function (s) {
+    /* Startbildschirm bei jedem Aufruf frisch rendern (Profil/Wetter aktuell);
+     * das Wind-Dial wird danach per MutationObserver von ux-advanced remountet. */
+    if (sec === 'home') renderHomeSection();
+    ['home', 'calc', 'profiles', 'log', 'settings'].forEach(function (s) {
       var el = document.getElementById('sec-' + s);
       if (el) el.classList.toggle('visible', s === sec);
     });
@@ -970,6 +1082,217 @@
     return isImp() ? Math.round(B.convert.mToYd(z) * 10) / 10 : z;
   }
 
+  /* --------------------------------------------------------------------------
+   * Startbildschirm (Home, Standard-Sektion): nur Turm-Korrekturen, Bullet Drop,
+   * Wind und Wetter. Waffe/Patrone-Auswahl bleibt ausschliesslich im
+   * Rechner-Tab (sec-calc) — hier wird nichts davon veraendert oder geloescht.
+   * Die numerischen Hero-Werte stehen in #hero-values (updateHero), damit
+   * renderResults sie ohne Rebuild der Sektion (Wind-Dial bleibt) aktualisiert.
+   * ------------------------------------------------------------------------*/
+  function heroDistBounds() {
+    return state.weaponType === 'short'
+      ? { min: 10, max: 100, step: 10, def: 50 }
+      : { min: 100, max: 1000, step: 50, def: 500 };
+  }
+
+  /* homeDistM normalisieren: null → Default (500 lang / 50 kurz), klemmen, snappen. */
+  function normalizedHomeDist() {
+    var b = heroDistBounds();
+    var v = num(state.shot.homeDistM);
+    if (v === null) v = b.def;
+    v = Math.max(b.min, Math.min(b.max, v));
+    v = Math.round(v / b.step) * b.step;
+    state.shot.homeDistM = v;
+    return v;
+  }
+
+  /* Exakte Zeile zur Distanz, sonst naechste Zeile <= Distanz (oder null). */
+  function heroRowAt(calcOut, d) {
+    var exact = rowAt(calcOut, d);
+    if (exact && !exact.unreachable) return exact;
+    var best = null;
+    if (calcOut && calcOut.rows) {
+      calcOut.rows.forEach(function (r) {
+        if (r && !r.unreachable && r.d <= d && (best === null || r.d > best.d)) best = r;
+      });
+    }
+    return best;
+  }
+
+  function renderHomeSection() {
+    var sec = document.getElementById('sec-home');
+    if (!sec) return;
+    if (!state.dbOk) {
+      sec.innerHTML = '<div class="card hero-panel"><div class="notice notice-warn">' + esc(t('dbError')) + '</div>' +
+        '<p class="hint">' + esc(t('noDb')) + '</p></div>';
+      return;
+    }
+    var sel = resolveSelection(state.weaponType, state.sel[state.weaponType]);
+    var calcOut = sel ? calcFor(sel) : null;
+    var prof = activeProfile();
+    var homeDist = normalizedHomeDist();
+    var b = heroDistBounds();
+
+    var profileChips =
+      chip(t('activeProfile'), prof ? prof.name : '–') +
+      chip(t('caliber'), sel ? sel.caliber : '–') +
+      chip(t('ammo'), sel ? sel.entry.n : '–') +
+      chip('BC ' + (calcOut ? calcOut.dragModel : state.shot.dragModel), calcOut ? fmt(calcOut.bcUsed, 3) : '–');
+
+    /* Dichtehoehe wie im Rechner: aus calcOut.atmo, sonst aus den Wetter-Werten. */
+    var densAltM = calcOut && calcOut.atmo ? B.densityAltitudeM(calcOut.atmo.rho) : null;
+    if (densAltM === null && B && typeof B.resolveAtmosphere === 'function') {
+      var atmo = B.resolveAtmosphere({
+        tempC: num(state.env.tempC), pressureHpa: num(state.env.pressureHpa),
+        humidity: num(state.env.humidityPct) != null ? num(state.env.humidityPct) / 100 : null,
+        altitudeM: num(state.env.altitudeM)
+      });
+      densAltM = atmo && atmo.densityAltitudeM != null ? atmo.densityAltitudeM : null;
+    }
+    var weatherChips =
+      chip(t('temperature'), fmt(num(state.env.tempC), 1) + ' °C') +
+      chip(t('pressure'), fmt(num(state.env.pressureHpa), 1) + ' hPa') +
+      chip(t('humidity'), fmt(num(state.env.humidityPct), 0) + ' %') +
+      chip(t('altitude'), fmt(num(state.env.altitudeM), 0) + ' m') +
+      chip(t('densityAlt'), densAltM !== null ? dispDist(densAltM) + ' ' + distUnit() : '–');
+
+    /* ACHTUNG: Die id "wind-angle-val" existiert dann doppelt (Home + Rechner).
+     * Bewusst in Kauf genommen: dialEls() in ux-advanced.js nutzt
+     * getElementById und findet damit den ersten Treffer = hier (Home, da
+     * sec-home vor sec-calc im DOM steht). Reihenfolge nicht aendern. */
+    var windPanel =
+      '<div class="card hero-panel hero-wind-panel"><h3>' + esc(t('windSpeed')) + ' · ' + esc(t('windDir')) + '</h3>' +
+        '<div class="field-grid">' +
+          '<label class="field"><span class="field-label">' + esc(t('windSpeed')) + '</span>' +
+            '<div class="input-pair"><input class="input" type="number" inputmode="decimal" step="0.5" min="0" data-field="env.windSpeed" value="' + inputValue(windDisplay()) + '">' +
+            selectHtml('env.windUnit', [{ value: 'ms', label: 'm/s' }, { value: 'kmh', label: 'km/h' }], state.env.windUnit) + '</div></label>' +
+          '<label class="field"><span class="field-label">' + esc(t('windDir')) + ' <b id="wind-angle-val">' + fmt(num(state.env.windAngleDeg) || 0, 0) + '°</b></span>' +
+            '<input class="range" type="range" min="0" max="360" step="5" data-field="env.windAngleDeg" value="' + (num(state.env.windAngleDeg) || 0) + '">' +
+            '<span class="hint">' + esc(t('windDirHint')) + '</span></label>' +
+        '</div>' +
+        '<div id="hero-windage-slot"></div>' +
+      '</div>';
+
+    var weatherPanel =
+      '<div class="card hero-panel hero-weather-panel"><h3>' + esc(t('env')) + '</h3>' +
+        '<div class="weather-chips chips">' + weatherChips + '</div>' +
+        '<div class="field-grid">' +
+          fieldHtml(t('temperature'), 'env.tempC', state.env.tempC, { step: '0.5' }) +
+          fieldHtml(t('pressure'), 'env.pressureHpa', state.env.pressureHpa, { step: '0.5', topic: 'densityalt' }) +
+          fieldHtml(t('humidity'), 'env.humidityPct', state.env.humidityPct, { step: '1', min: 0, max: 100 }) +
+          fieldHtml(t('altitude'), 'env.altitudeM', state.env.altitudeM, { step: '10' }) +
+        '</div>' +
+        '<div class="btn-row wrap">' +
+          '<button class="btn" data-action="gps">📍 ' + esc(t('gps')) + '</button>' +
+          '<button class="btn" data-action="weather">☁ ' + esc(t('fetchWeather')) + '</button>' +
+          '<button class="btn" data-action="sensor"' + (state.sensorRunning ? ' disabled' : '') + '>🧭 ' + esc(state.sensorRunning ? t('sensorRunning') : t('sensorSnapshot')) + '</button>' +
+        '</div>' +
+      '</div>';
+
+    sec.innerHTML =
+      '<div class="profile-chip-bar"><div class="chips">' + profileChips + '</div>' +
+        '<button class="btn" data-action="nav" data-section="calc">' + esc(t('changeWeaponAmmo')) + '</button></div>' +
+      '<div class="home-grid">' +
+        '<div class="card hero-panel hero-turret" id="hero-turret">' +
+          '<div class="hero-dist">' +
+            '<span class="field-label">' + esc(t('heroDistance')) + '</span>' +
+            '<button class="btn btn-small" data-action="hero-dist" data-delta="' + (-b.step) + '">−</button>' +
+            '<span class="hero-dist-val" id="hero-dist-val">' + esc(dispDist(homeDist) + ' ' + distUnit()) + '</span>' +
+            '<button class="btn btn-small" data-action="hero-dist" data-delta="' + b.step + '">+</button>' +
+            '<input class="range" type="range" min="' + b.min + '" max="' + b.max + '" step="' + b.step + '" data-field="shot.homeDistM" value="' + homeDist + '">' +
+          '</div>' +
+          '<div id="hero-values" class="turret-readouts"></div>' +
+        '</div>' +
+        windPanel +
+        weatherPanel +
+      '</div>' +
+      '<div id="hero-drop-slot"></div>';
+    updateHero(calcOut);
+  }
+
+  /* Befuellt #hero-values (Turm Hoehe/Seite + Bullet Drop) aus der Zeile zur
+   * Home-Distanz. Wird von renderHomeSection und am Ende von renderResults
+   * aufgerufen (guarded ueber das Element). Ohne berechenbare Zeile stehen
+   * hier die bestehenden Hinweis-Texte. */
+  function updateHero(calcOut) {
+    var box = document.getElementById('hero-values');
+    if (!box) return;
+    var homeDist = normalizedHomeDist();
+    var canCalc = !!(calcOut && calcOut.rows && calcOut.rows.length > 0 && !calcOut.refOnly && !calcOut.noV0 &&
+      (!calcOut.errors || calcOut.errors.length === 0));
+    var row = canCalc ? heroRowAt(calcOut, homeDist) : null;
+    if (!row) {
+      var notices = '';
+      if (!calcOut) {
+        notices += '<div class="notice notice-info">' + esc(t('refOnlyNotice')) + '</div>';
+      } else {
+        if (calcOut.noV0) notices += '<div class="notice notice-warn">' + esc(t('noV0Notice')) + '</div>';
+        if (calcOut.refOnly) notices += '<div class="notice notice-info">' + esc(t('refOnlyNotice')) + '</div>';
+        if (calcOut.g7Fallback) notices += '<div class="notice notice-warn">' + esc(t('g7Fallback')) + '</div>';
+        if (calcOut.errors && calcOut.errors.length) notices += '<div class="notice notice-warn">' + esc(calcOut.errors.join(' · ')) + '</div>';
+      }
+      box.innerHTML = notices || '<div class="notice notice-info">' + esc(t('refOnlyNotice')) + '</div>';
+      return;
+    }
+
+    var isMoa = state.shot.clickUnit === 'moa25';
+    var clickLabel = isMoa ? '¼ MOA' : '0.1 MIL';
+    var elevVal = isMoa ? row.elevMoa : row.elevMil;
+    var elevUnit = isMoa ? 'MOA' : 'MIL';
+    var elevNum = row.clicks != null ? '▲ ' + row.clicks + ' ' + t('heroUp') : '–';
+    var elevSub = (elevVal != null ? fmt(elevVal, 2) + ' ' + elevUnit : '–') + ' · ' + clickLabel;
+
+    /* Windage-Klicks aus der Bahnablenkung (windageCm, positiv = rechts):
+     * Korrektur daher bei Drift nach rechts nach LINKS, umgekehrt RECHTS. */
+    var distM = row.d > 0 ? row.d : homeDist;
+    var windMil = row.windageCm != null && distM > 0 ? (row.windageCm / 100 / distM) * 1000 : null;
+    var windMoa = windMil !== null ? windMil / 0.2908882087 : null;
+    var windClicks = null, windNum = '–';
+    if (windMil !== null) {
+      windClicks = isMoa ? Math.round(windMoa / 0.25) : Math.round(windMil / 0.1);
+      if (row.windageCm > 0) windNum = '◀ ' + Math.abs(windClicks) + ' ' + t('heroLeft');
+      else if (row.windageCm < 0) windNum = '▶ ' + Math.abs(windClicks) + ' ' + t('heroRight');
+      else windNum = '—';
+    }
+    var windSub = windMil !== null
+      ? (isMoa ? fmt(Math.abs(windMoa), 2) + ' MOA' : fmt(Math.abs(windMil), 2) + ' MIL') + ' · ' + clickLabel
+      : '–';
+
+    box.innerHTML =
+      '<div class="turret-box turret-elev">' +
+        '<span class="turret-label">' + esc(t('heroElevation')) + '</span>' +
+        '<span class="turret-num">' + esc(elevNum) + '</span>' +
+        '<span class="turret-label turret-sub">' + esc(elevSub) + '</span>' +
+      '</div>' +
+      '<div class="turret-box turret-wind">' +
+        '<span class="turret-label">' + esc(t('heroWindage')) + '</span>' +
+        '<span class="turret-num">' + esc(windNum) + '</span>' +
+        '<span class="turret-label turret-sub">' + esc(windSub) + '</span>' +
+      '</div>' +
+      '<div class="turret-box turret-drop">' +
+        '<span class="turret-label">' + esc(t('heroDrop')) + '</span>' +
+        '<span class="turret-num">' + esc(dispLen(row.dropCm) + ' ' + lenUnit()) + '</span>' +
+        '<span class="turret-label turret-sub">' + esc(t('heroDrift') + ': ' + dispLen(row.windageCm) + ' ' + lenUnit()) + '</span>' +
+      '</div>';
+  }
+
+  /* Nur Werte der Wetter-/Wind-Felder im Rechner-Tab nachziehen (kein Rebuild,
+   * damit Fokus/Dial im calc-Tab erhalten bleiben). */
+  function syncCalcEnvInputs() {
+    var vals = {
+      'env.windSpeed': windDisplay(),
+      'env.tempC': state.env.tempC,
+      'env.pressureHpa': state.env.pressureHpa,
+      'env.humidityPct': state.env.humidityPct,
+      'env.altitudeM': state.env.altitudeM
+    };
+    Object.keys(vals).forEach(function (f) {
+      document.querySelectorAll('#sec-calc [data-field="' + f + '"]').forEach(function (el) {
+        if (document.activeElement !== el) el.value = inputValue(vals[f]);
+      });
+    });
+  }
+
   function renderAmmoSelects() {
     var box = document.getElementById('ammo-selects');
     if (!box || !state.dbOk) return;
@@ -979,7 +1302,7 @@
       selectHtml('ammo.caliber', calibersOf(state.weaponType).map(function (c) { return { value: c, label: c }; }), sel ? sel.caliber : '') + '</label>' +
       '<label class="field"><span class="field-label">' + esc(t('loading')) + '</span>' +
       selectHtml('ammo.loading', loadings.map(function (l, i) {
-        return { value: i, label: l.entry.n + (l.entry.generic === true ? ' · ' + t('genericBadge') : '') + (l.overridden ? ' · ' + t('overrideActive') : '') };
+        return { value: i, label: (l.entry.custom ? t('ownPrefix') : '') + l.entry.n + (l.entry.generic === true ? ' · ' + t('genericBadge') : '') + (l.overridden ? ' · ' + t('overrideActive') : '') };
       }), sel ? sel.index : 0) + '</label>';
   }
 
@@ -1002,7 +1325,8 @@
     var list = loadingsOf(type, caliber), item = null;
     for (var i = 0; i < list.length; i++) if (list[i].entry.n === name) item = list[i];
     if (!item) return;
-    var e = item.entry, base = dbOf(type)[caliber][item.baseIndex];
+    var e = item.entry, base = item.custom ? e : ((dbOf(type) || {})[caliber] || [])[item.baseIndex] || e;
+    var bcEstAvailable = !!(window.BallisticsBcEstimate && window.BallisticsBcEstimate.estimateBcFromMeasurements);
     var meta = (metaOf(type) || {})[caliber] || {};
     var wp = e.g != null ? e.g : (meta.standardWeight != null ? meta.standardWeight : null);
     var refRows = '';
@@ -1018,11 +1342,20 @@
       fieldHtml(t('bcG1'), 'ov.bcG1', e.bcG1, { step: '0.001', topic: 'bc' }) + fieldHtml(t('bcG7'), 'ov.bcG7', e.bcG7, { step: '0.001' }) +
       fieldHtml(t('v0'), 'ov.v0', e.v0, { step: '1' }) + fieldHtml(t('barrelDb'), 'ov.barrelMm', e.barrelMm, { step: '1' }) +
       fieldHtml(t('weight') + (e.g == null && meta.standardWeight != null ? ' · ' + t('prefillWeight') : ''), 'ov.g', wp, { step: '1' }) +
-      fieldHtml(t('bulletLength'), 'ov.bulletLengthMm', e.bulletLengthMm, { step: '0.1', min: 1, topic: 'spindrift' }) + '</div>' +
+      fieldHtml(t('bulletLength'), 'ov.bulletLengthMm', e.bulletLengthMm, { step: '0.1', min: 1, topic: 'spindrift' }) +
+      '<label class="field"><span class="field-label">' + esc(t('customName')) + '</span>' +
+      '<input class="input" type="text" data-field="ov.name" value="' + esc(name + ' (eigene)') + '"></label></div>' +
       '<p class="hint">' + esc(t('bulletLengthHint')) + '</p>' +
+      '<h4>' + esc(t('measVelocities')) + '</h4><div class="field-grid">' +
+      fieldHtml(t('v100'), 'ov.v100', null, { step: '0.1', min: 0 }) +
+      fieldHtml(t('v200'), 'ov.v200', null, { step: '0.1', min: 0 }) +
+      fieldHtml(t('v300'), 'ov.v300', null, { step: '0.1', min: 0 }) + '</div>' +
+      '<div class="btn-row"><button class="btn"' + (bcEstAvailable ? '' : ' disabled') + ' data-action="estimate-bc" data-type="' + type + '" data-caliber="' + esc(caliber) + '">' + esc(t('bcEstimate')) + '</button></div>' +
+      '<p class="hint" id="bc-estimate-result"></p>' +
       (refRows ? '<h4>' + esc(t('refValues')) + '</h4><div class="table-scroll"><table class="data-table"><thead><tr><th>m</th><th>' + esc(t('velocity')) + ' (m/s)</th><th>' + esc(t('energy')) + ' (J)</th></tr></thead><tbody>' + refRows + '</tbody></table></div>' : '') +
       (dropRows ? '<h4>' + esc(t('dropValues')) + '</h4><div class="table-scroll"><table class="data-table"><thead><tr><th>m</th><th>cm</th></tr></thead><tbody>' + dropRows + '</tbody></table></div>' : '') +
       '<div class="btn-row"><button class="btn btn-primary" data-action="save-override" data-type="' + type + '" data-caliber="' + esc(caliber) + '" data-name="' + esc(name) + '">' + esc(t('saveOverride')) + '</button>' +
+      '<button class="btn" data-action="copy-custom" data-type="' + type + '" data-caliber="' + esc(caliber) + '" data-name="' + esc(name) + '">' + esc(t('copyAndEdit')) + '</button>' +
       (item.overridden ? '<button class="btn btn-danger" data-action="reset-override" data-type="' + type + '" data-caliber="' + esc(caliber) + '" data-name="' + esc(name) + '">' + esc(t('resetOverride')) + '</button>' : '') +
       '<button class="btn btn-ghost" data-action="modal-close">' + esc(t('cancel')) + '</button></div>');
   }
@@ -1049,16 +1382,120 @@
     closeModal(); renderAmmoSelects(); renderCompareSelects(); renderResults(); toast(t('overrideSaved'));
   }
 
+  /* Fabrik-Patrone kopieren (Punkt 7): Eintrag aus dem Editor-Snapshot in den
+   * separaten customAmmo-Envelope schreiben (KEIN sniperCustomAmmo-Key). */
+  function saveCustomCopy(type, caliber, name) {
+    var list = loadingsOf(type, caliber), item = null;
+    for (var i = 0; i < list.length; i++) if (list[i].entry.n === name) item = list[i];
+    if (!item) return;
+    var raw = collectModalFields('ov.');
+    var ovName = (raw.name || '').trim() || (name + ' (eigene)');
+    var entry = JSON.parse(JSON.stringify(item.entry));
+    entry.n = ovName;
+    entry.bcG1 = num(raw.bcG1); entry.bcG7 = num(raw.bcG7); entry.v0 = num(raw.v0);
+    entry.barrelMm = num(raw.barrelMm); entry.g = num(raw.g); entry.bulletLengthMm = num(raw.bulletLengthMm);
+    Object.keys(raw).forEach(function (k) {
+      var m = k.match(/^refV\.(\d+)$/);
+      if (m && entry.ref && Array.isArray(entry.ref.v)) entry.ref.v[+m[1]] = num(raw[k]);
+      m = k.match(/^refE\.(\d+)$/);
+      if (m && entry.ref && Array.isArray(entry.ref.e)) entry.ref.e[+m[1]] = num(raw[k]);
+      m = k.match(/^drop\.(\d+)$/);
+      if (m && entry.dropCm && Array.isArray(entry.dropCm.values)) entry.dropCm.values[+m[1]] = num(raw[k]);
+    });
+    entry.custom = true;
+    entry.basedOn = name;
+    delete entry.generic;
+    delete entry.verified;
+    state.customAmmo[overrideKey(type, caliber, ovName)] = entry;
+    saveEnvelope(APP_ID + '.customAmmo', state.customAmmo);
+    if (state.compareOn && state.cmp.type === type && state.cmp.caliber === caliber) state.cmp.name = ovName;
+    else { state.sel[type].caliber = caliber; state.sel[type].name = ovName; }
+    persistSettings();
+    closeModal(); renderAmmoSelects(); renderCompareSelects(); renderResults(); toast(t('customSaved'));
+  }
+
+  /* BC aus Messwerten schätzen (Punkt 8, P2): nur wenn Coder-2-Modul da ist. */
+  function estimateBcFromEditor(type, caliber) {
+    var outEl = document.getElementById('bc-estimate-result');
+    function showErr(msg) { if (outEl) outEl.textContent = msg; else toast(msg); }
+    if (!(window.BallisticsBcEstimate && window.BallisticsBcEstimate.estimateBcFromMeasurements)) {
+      showErr(t('bcEstimateUnavailable')); return;
+    }
+    var raw = collectModalFields('ov.');
+    var meta = (metaOf(type) || {})[caliber] || {};
+    var profile = activeProfile();
+    var twistRaw = profile && profile.twistIn != null ? num(profile.twistIn) : null;
+    var twistIn = twistRaw !== null ? (profile.twistDir === 'L' ? -Math.abs(twistRaw) : Math.abs(twistRaw)) : null;
+    var lenMm = num(raw.bulletLengthMm);
+    var measurements = [];
+    [[100, raw.v100], [200, raw.v200], [300, raw.v300]].forEach(function (pair) {
+      var v = num(pair[1]);
+      if (v !== null) measurements.push({ distanceM: pair[0], vMs: v });
+    });
+    var payload = {
+      v0Ms: num(raw.v0),
+      measurements: measurements,
+      weather: {
+        tempC: num(state.env.tempC) != null ? num(state.env.tempC) : 15,
+        pressureHpa: num(state.env.pressureHpa) != null ? num(state.env.pressureHpa) : 1013.25,
+        humidity: num(state.env.humidityPct) != null ? num(state.env.humidityPct) / 100 : 0.5,
+        altitudeM: num(state.env.altitudeM) != null ? num(state.env.altitudeM) : 0
+      },
+      bullet: {
+        weightGr: num(raw.g),
+        diameterIn: num(meta.diameterInch),
+        bulletLengthIn: lenMm !== null ? lenMm / 25.4 : null,
+        twistIn: twistIn
+      }
+    };
+    var res;
+    try { res = window.BallisticsBcEstimate.estimateBcFromMeasurements(payload); }
+    catch (err) { showErr((err && err.message) || t('bcEstimateFailed')); return; }
+    if (!res || res.ok === false) {
+      var em = res && (res.error || res.message || (res.errors && res.errors.join(' · ')));
+      showErr(em || t('bcEstimateFailed')); return;
+    }
+    function extractBc(r, key, shortKey) {
+      var v = r[key];
+      if (v == null && r.bc && typeof r.bc === 'object') v = r.bc[key] != null ? r.bc[key] : r.bc[shortKey];
+      if (v == null) v = r[shortKey];
+      var ci = null;
+      if (v && typeof v === 'object') {
+        ci = num(v.ci != null ? v.ci : (v.uncertainty != null ? v.uncertainty : null));
+        v = num(v.value != null ? v.value : v.bc);
+      } else v = num(v);
+      if (ci === null && r.ci95 && Array.isArray(r.ci95[shortKey]) && num(r.ci95[shortKey][0]) !== null && num(r.ci95[shortKey][1]) !== null) {
+        ci = Math.abs(num(r.ci95[shortKey][1]) - num(r.ci95[shortKey][0])) / 2;
+      }
+      if (ci === null && shortKey === 'g7') {
+        ci = num(r.ci != null ? r.ci : (r.ciG7 != null ? r.ciG7 : (r.bcG7Ci != null ? r.bcG7Ci : (r.uncertainty != null ? r.uncertainty : null))));
+      }
+      return { value: v, ci: ci };
+    }
+    var g1 = extractBc(res, 'bcG1', 'g1'), g7 = extractBc(res, 'bcG7', 'g7');
+    function setField(field, val) {
+      var inp = document.querySelector('#modal-root [data-field="' + field + '"]');
+      if (inp && val !== null) inp.value = val.toFixed(3);
+    }
+    setField('ov.bcG1', g1.value); setField('ov.bcG7', g7.value);
+    var parts = [];
+    if (g7.value !== null) parts.push('BC G7: ' + g7.value.toFixed(3) + (g7.ci !== null ? ' ± ' + g7.ci.toFixed(3) : ''));
+    if (g1.value !== null) parts.push('BC G1: ' + g1.value.toFixed(3) + (g1.ci !== null ? ' ± ' + g1.ci.toFixed(3) : ''));
+    if (!parts.length) { showErr(t('bcEstimateFailed')); return; }
+    if (outEl) outEl.textContent = parts.join(' · ') + ' ' + t('bcFromMeasurements');
+  }
+
   function openProfileModal(id) {
     var p = null;
     if (id) for (var i = 0; i < state.profiles.length; i++) if (state.profiles[i].id === id) p = state.profiles[i];
     var isNew = !p;
-    if (isNew) p = { id: uid(), name: '', type: state.weaponType, caliber: state.sel[state.weaponType].caliber, barrelIn: null, twistIn: null, zeroM: null, sightHeightCm: null, bulletLengthMm: null };
+    if (isNew) p = { id: uid(), name: '', type: state.weaponType, caliber: state.sel[state.weaponType].caliber, barrelIn: null, twistIn: null, twistDir: 'R', zeroM: null, sightHeightCm: null, bulletLengthMm: null };
     openModal('<h2>' + esc(isNew ? t('newProfile') : t('edit')) + '</h2><div class="field-grid">' +
       '<label class="field"><span class="field-label">' + esc(t('profileName')) + '</span><input class="input" type="text" data-field="pf.name" value="' + esc(p.name) + '"></label>' +
       '<label class="field"><span class="field-label">' + esc(t('weaponType')) + '</span>' + selectHtml('pf.type', [{ value: 'long', label: t('tabLong') }, { value: 'short', label: t('tabShort') }], p.type) + '</label>' +
       '<label class="field"><span class="field-label">' + esc(t('caliber')) + '</span>' + selectHtml('pf.caliber', calibersOf(p.type).map(function (c) { return { value: c, label: c }; }), p.caliber) + '</label>' +
       fieldHtml(t('barrelIn'), 'pf.barrelIn', p.barrelIn, { step: '0.5', min: 0 }) + fieldHtml(t('twist'), 'pf.twistIn', p.twistIn, { step: '0.5' }) +
+      '<label class="field"><span class="field-label">' + esc(t('twistDir')) + '</span>' + selectHtml('pf.twistDir', [{ value: 'R', label: t('twistRight') }, { value: 'L', label: t('twistLeft') }], p.twistDir === 'L' ? 'L' : 'R') + '</label>' +
       fieldHtml(t('bulletLength'), 'pf.bulletLengthMm', p.bulletLengthMm, { step: '0.1', min: 1, topic: 'spindrift' }) +
       fieldHtml(t('zero') + ' (m)', 'pf.zeroM', p.zeroM, { step: '5', min: 5, placeholder: String(defaultZero(p.type)) }) +
       fieldHtml(t('sightHeight'), 'pf.sightHeightCm', p.sightHeightCm, { step: '0.5', min: 0 }) + '</div>' +
@@ -1070,7 +1507,7 @@
   function saveProfile(id, isNew) {
     var raw = collectModalFields('pf.');
     var p = { id: id, name: (raw.name || '').trim() || t('newProfile'), type: raw.type === 'short' ? 'short' : 'long', caliber: raw.caliber || null,
-      barrelIn: num(raw.barrelIn), twistIn: num(raw.twistIn), bulletLengthMm: num(raw.bulletLengthMm), zeroM: num(raw.zeroM), sightHeightCm: num(raw.sightHeightCm) };
+      barrelIn: num(raw.barrelIn), twistIn: num(raw.twistIn), twistDir: raw.twistDir === 'L' ? 'L' : 'R', bulletLengthMm: num(raw.bulletLengthMm), zeroM: num(raw.zeroM), sightHeightCm: num(raw.sightHeightCm) };
     if (isNew === '1') state.profiles.push(p);
     else state.profiles = state.profiles.map(function (q) { return q.id === id ? p : q; });
     saveEnvelope(APP_ID + '.profiles', state.profiles);
@@ -1124,7 +1561,7 @@
         state.env.lon = Math.round(pos.coords.longitude * 1000) / 1000;
         if (pos.coords.altitude != null) state.env.altitudeM = Math.round(pos.coords.altitude);
         state.env.locationName = 'GPS ' + pos.coords.latitude.toFixed(3) + ', ' + pos.coords.longitude.toFixed(3);
-        persistSettings(); renderCalcSection(); toast(t('gpsOk'));
+        persistSettings(); renderCalcSection(); renderHomeSection(); toast(t('gpsOk'));
       }, function () { toast(t('gpsError')); }, { timeout: 8000, maximumAge: 60000 });
     } catch (e) { toast(t('gpsError')); }
   }
@@ -1133,7 +1570,7 @@
     var c = CITIES[idx]; if (!c) return;
     state.env.latitudeDeg = c.lat; state.env.lon = c.lon; state.env.altitudeM = c.alt;
     state.env.locationName = c.n + ' (' + c.c + ')';
-    persistSettings(); renderCalcSection();
+    persistSettings(); renderCalcSection(); renderHomeSection();
   }
 
   function fetchWeather() {
@@ -1155,7 +1592,7 @@
         state.lastWeather = { tempC: num(c.temperature_2m), humidityPct: num(c.relative_humidity_2m), pressureHpa: num(c.surface_pressure),
           windSpeedMs: num(c.wind_speed_10m), windDirDeg: absDir, location: state.env.locationName || (lat + ',' + lon),
           time: new Date().toLocaleTimeString(state.lang === 'de' ? 'de-DE' : 'en-US', { hour: '2-digit', minute: '2-digit' }) };
-        persistSettings(); renderCalcSection(); toast(t('weatherLoaded'));
+        persistSettings(); renderCalcSection(); renderHomeSection(); toast(t('weatherLoaded'));
       })
       .catch(function () { if (timer) clearTimeout(timer); toast(t('weatherError')); });
   }
@@ -1165,7 +1602,7 @@
     if (state.sensorRunning) return;
     if (typeof DeviceOrientationEvent === 'undefined') { toast(t('sensorNone')); return; }
     function start() {
-      state.sensorRunning = true; renderCalcSection();
+      state.sensorRunning = true; renderCalcSection(); renderHomeSection();
       var latest = null, samples = [];
       sensorHandler = function (ev) {
         var h = null;
@@ -1182,14 +1619,14 @@
           clearInterval(sensorTimer); sensorTimer = null;
           window.removeEventListener('deviceorientation', sensorHandler, true);
           sensorHandler = null; state.sensorRunning = false;
-          if (samples.length < 3) { toast(t('sensorNone')); renderCalcSection(); return; }
+          if (samples.length < 3) { toast(t('sensorNone')); renderCalcSection(); renderHomeSection(); return; }
           var sinSum = 0, cosSum = 0;
           samples.forEach(function (h) { sinSum += Math.sin(h * Math.PI / 180); cosSum += Math.cos(h * Math.PI / 180); });
           var mean = (Math.atan2(sinSum, cosSum) * 180 / Math.PI + 360) % 360;
           var r = Math.sqrt(sinSum * sinSum + cosSum * cosSum) / samples.length;
           var spread = r > 0.999999 ? 0 : Math.sqrt(Math.max(0, -2 * Math.log(Math.max(r, 1e-9)))) * 180 / Math.PI;
           state.sensor = { headingDeg: mean, spreadDeg: spread, at: Date.now() };
-          renderCalcSection();
+          renderCalcSection(); renderHomeSection();
         }
       }, 400);
     }
@@ -1204,8 +1641,9 @@
     var payload = { app: APP_ID, version: STORAGE_VERSION, type: what, exportedAt: new Date().toISOString(), data: null };
     if (what === 'profiles') payload.data = state.profiles;
     else if (what === 'overrides') payload.data = state.overrides;
+    else if (what === 'customAmmo') payload.data = state.customAmmo;
     else if (what === 'logbook') payload.data = state.logbook;
-    else payload.data = { profiles: state.profiles, overrides: state.overrides, logbook: state.logbook };
+    else payload.data = { profiles: state.profiles, overrides: state.overrides, customAmmo: state.customAmmo, logbook: state.logbook };
     try {
       var blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
       var a = document.createElement('a');
@@ -1228,12 +1666,15 @@
           saveEnvelope(APP_ID + '.profiles', state.profiles);
         } else if (j.type === 'overrides' && j.data && typeof j.data === 'object') {
           state.overrides = j.data; saveEnvelope(APP_ID + '.overrides', state.overrides);
+        } else if (j.type === 'customAmmo' && j.data && typeof j.data === 'object') {
+          state.customAmmo = j.data; saveEnvelope(APP_ID + '.customAmmo', state.customAmmo);
         } else if (j.type === 'logbook' && Array.isArray(j.data)) {
           state.logbook = j.data.filter(function (e) { return e && e.id; });
           saveEnvelope(APP_ID + '.logbook', state.logbook);
         } else if (j.type === 'all' && j.data) {
           if (Array.isArray(j.data.profiles)) { state.profiles = j.data.profiles; saveEnvelope(APP_ID + '.profiles', state.profiles); }
           if (j.data.overrides && typeof j.data.overrides === 'object') { state.overrides = j.data.overrides; saveEnvelope(APP_ID + '.overrides', state.overrides); }
+          if (j.data.customAmmo && typeof j.data.customAmmo === 'object') { state.customAmmo = j.data.customAmmo; saveEnvelope(APP_ID + '.customAmmo', state.customAmmo); }
           if (Array.isArray(j.data.logbook)) { state.logbook = j.data.logbook; saveEnvelope(APP_ID + '.logbook', state.logbook); }
         } else throw new Error('format');
         renderProfiles(); renderLogbook(); renderAmmoSelects(); renderResults(); toast(t('importOk'));
@@ -1277,6 +1718,14 @@
     if (action === 'modal-close' && el.classList.contains('modal-overlay') && ev.target !== el) return;
     switch (action) {
       case 'nav': showSection(el.getAttribute('data-section')); break;
+      case 'hero-dist': {
+        var hb = heroDistBounds();
+        var delta = parseInt(el.getAttribute('data-delta'), 10) || 0;
+        var nv = Math.round((normalizedHomeDist() + delta) / hb.step) * hb.step;
+        state.shot.homeDistM = Math.max(hb.min, Math.min(hb.max, nv));
+        persistSettings(); renderHomeSection(); renderResults();
+        break;
+      }
       case 'weapon-type': {
         var type = el.getAttribute('data-type');
         if (type !== state.weaponType) { state.weaponType = type; state.shot.zeroM = null; state.shot.sightHeightCm = null; persistSettings(); renderCalcSection(); }
@@ -1286,6 +1735,8 @@
       case 'modal-close': closeModal(); break;
       case 'edit-loading': openLoadingEditor(el.getAttribute('data-type'), el.getAttribute('data-caliber'), el.getAttribute('data-name')); break;
       case 'save-override': saveOverride(el.getAttribute('data-type'), el.getAttribute('data-caliber'), el.getAttribute('data-name')); break;
+      case 'copy-custom': saveCustomCopy(el.getAttribute('data-type'), el.getAttribute('data-caliber'), el.getAttribute('data-name')); break;
+      case 'estimate-bc': estimateBcFromEditor(el.getAttribute('data-type'), el.getAttribute('data-caliber')); break;
       case 'reset-override':
         delete state.overrides[overrideKey(el.getAttribute('data-type'), el.getAttribute('data-caliber'), el.getAttribute('data-name'))];
         saveEnvelope(APP_ID + '.overrides', state.overrides);
@@ -1343,7 +1794,7 @@
       case 'import': document.getElementById('import-file').click(); break;
       case 'reset-all':
         if (window.confirm(t('resetConfirm'))) {
-          ['settings', 'profiles', 'overrides', 'logbook'].forEach(function (k) { try { localStorage.removeItem(APP_ID + '.' + k); } catch (e) {} });
+          ['settings', 'profiles', 'overrides', 'customAmmo', 'logbook'].forEach(function (k) { try { localStorage.removeItem(APP_ID + '.' + k); } catch (e) {} });
           toast(t('resetDone')); setTimeout(function () { location.reload(); }, 600);
         }
         break;
@@ -1377,16 +1828,16 @@
         persistSettings(); renderResults(); break;
       }
       case 'city': if (value !== '') applyCity(+value); break;
-      case 'env.windUnit': state.env.windUnit = value; persistSettings(); renderCalcSection(); break;
+      case 'env.windUnit': state.env.windUnit = value; persistSettings(); renderCalcSection(); renderHomeSection(); break;
       case 'env.windSpeed': {
         var v = num(value);
         state.env.windSpeedMs = v === null ? 0 : (state.env.windUnit === 'kmh' ? v / 3.6 : v);
-        persistSettings(); renderResults(); break;
+        persistSettings(); renderResults(); syncCalcEnvInputs(); renderHomeSection(); break;
       }
-      case 'env.tempC': state.env.tempC = num(value); persistSettings(); renderResults(); break;
-      case 'env.pressureHpa': state.env.pressureHpa = num(value); persistSettings(); renderResults(); break;
-      case 'env.humidityPct': state.env.humidityPct = num(value); persistSettings(); renderResults(); break;
-      case 'env.altitudeM': state.env.altitudeM = num(value); persistSettings(); renderResults(); break;
+      case 'env.tempC': state.env.tempC = num(value); persistSettings(); renderResults(); syncCalcEnvInputs(); renderHomeSection(); break;
+      case 'env.pressureHpa': state.env.pressureHpa = num(value); persistSettings(); renderResults(); syncCalcEnvInputs(); renderHomeSection(); break;
+      case 'env.humidityPct': state.env.humidityPct = num(value); persistSettings(); renderResults(); syncCalcEnvInputs(); renderHomeSection(); break;
+      case 'env.altitudeM': state.env.altitudeM = num(value); persistSettings(); renderResults(); syncCalcEnvInputs(); renderHomeSection(); break;
       case 'env.latitudeDeg': state.env.latitudeDeg = num(value); persistSettings(); renderResults(); break;
       case 'env.azimuthDeg': state.env.azimuthDeg = num(value); persistSettings(); renderResults(); break;
       case 'env.shotAngleDeg': state.env.shotAngleDeg = num(value); persistSettings(); renderResults(); break;
@@ -1401,6 +1852,14 @@
         persistSettings(); renderResults(); break;
       }
       case 'shot.sightHeightCm': state.shot.sightHeightCm = num(value); persistSettings(); renderResults(); break;
+      case 'shot.homeDistM': {
+        var hb2 = heroDistBounds();
+        var hv = num(value);
+        if (hv === null) hv = hb2.def;
+        hv = Math.round(hv / hb2.step) * hb2.step;
+        state.shot.homeDistM = Math.max(hb2.min, Math.min(hb2.max, hv));
+        persistSettings(); renderHomeSection(); renderResults(); break;
+      }
       case 'shot.clickUnit': state.shot.clickUnit = value; persistSettings(); renderResults(); break;
       case 'shot.dragModel': state.shot.dragModel = value; persistSettings(); renderResults(); break;
       case 'shot.extended': state.shot.extended = !!value; persistSettings(); renderResults(); break;
@@ -1424,8 +1883,13 @@
     var field = el.getAttribute('data-field');
     if (field === 'env.windAngleDeg') {
       state.env.windAngleDeg = num(el.value) || 0;
-      var lbl = document.getElementById('wind-angle-val');
-      if (lbl) lbl.textContent = fmt(state.env.windAngleDeg, 0) + '°';
+      /* id "wind-angle-val" existiert doppelt (Home zuerst, s. renderHomeSection):
+       * alle Labels aktualisieren. Kein renderHomeSection hier — das wuerde das
+       * Wind-Dial waehrend des Ziehens zerstoeren; die Hero-Werte zieht
+       * renderResults ueber updateHero nach. */
+      document.querySelectorAll('[id="wind-angle-val"]').forEach(function (lbl) {
+        lbl.textContent = fmt(state.env.windAngleDeg, 0) + '°';
+      });
       persistSettings(); renderResults();
     } else if (field === 'pf.barrelIn') {
       var hint = document.querySelector('#modal-root .hint'), mm = num(el.value);
@@ -1474,7 +1938,7 @@
       selectHtml('cmp.type', [{ value: 'long', label: t('tabLong') }, { value: 'short', label: t('tabShort') }], state.cmp.type) +
       selectHtml('cmp.caliber', calibersOf(state.cmp.type).map(function (c) { return { value: c, label: c }; }), sel ? sel.caliber : '') +
       selectHtml('cmp.loading', (sel ? sel.list : []).map(function (l, i) {
-        return { value: i, label: l.entry.n + (l.entry.generic === true ? ' · ' + t('genericBadge') : '') };
+        return { value: i, label: (l.entry.custom ? t('ownPrefix') : '') + l.entry.n + (l.entry.generic === true ? ' · ' + t('genericBadge') : '') };
       }), sel ? sel.index : 0) + '</div>';
   }
 
@@ -1484,10 +1948,15 @@
     if (!state.dbOk) { box.innerHTML = ''; return; }
     var calcA = calcFor(resolveSelection(state.weaponType, state.sel[state.weaponType]));
     var calcB = state.compareOn ? calcFor(resolveSelection(state.cmp.type, state.cmp)) : null;
-    window.SniperData = { units: state.units, clickUnit: state.shot.clickUnit, zeroM: calcA ? calcA.zeroM : null, A: calcA, B: calcB };
+    window.SniperData = { units: state.units, clickUnit: state.shot.clickUnit, homeDistM: state.shot.homeDistM, zeroM: calcA ? calcA.zeroM : null, A: calcA, B: calcB,
+      v0Used: calcA ? calcA.v0Used : null, v0Ref: calcA ? calcA.v0Ref : null,
+      barrelRefMm: calcA ? calcA.barrelRefMm : null, barrelUserMm: calcA ? calcA.barrelUserMm : null,
+      barrelDeltaMs: calcA ? calcA.barrelDeltaMs : null, refRows: calcA ? calcA.refRows : null };
     var html = resultCard(calcA, 'A');
     if (calcB) html += resultCard(calcB, 'B');
     box.innerHTML = '<div class="results-grid' + (state.compareOn ? ' two' : '') + '">' + html + '</div>';
+    /* Startbildschirm-Werte mitziehen (guarded: #hero-values ggf. noch nicht gebaut). */
+    updateHero(calcA);
   }
 
   function renderWeatherCard() {
@@ -1521,6 +1990,7 @@
         '<div class="chips">' + chip(t('weaponType'), p.type === 'short' ? t('tabShort') : t('tabLong')) +
         chip(t('caliber'), p.caliber || '–') + chip(t('barrelIn'), fmt(p.barrelIn, 1) + ' in · ' + fmt(mm, 0) + ' mm') +
         chip(t('twist'), p.twistIn != null ? fmt(p.twistIn, 1) : '–') +
+        chip(t('twistDir'), p.twistDir === 'L' ? 'L' : 'R') +
         chip(t('bulletLength'), p.bulletLengthMm != null ? fmt(p.bulletLengthMm, 1) + ' mm' : '–') +
         chip(t('zero'), p.zeroM != null ? dispDist(p.zeroM) + ' ' + distUnit() : '–') + '</div>' +
         '<div class="btn-row"><button class="btn" data-action="apply-profile" data-id="' + p.id + '">' + esc(t('applyProfile')) + '</button>' +

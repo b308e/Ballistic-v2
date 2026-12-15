@@ -71,10 +71,17 @@
   function mountWindDial() {
     var range = document.querySelector('input.range[data-field="env.windAngleDeg"]');
     if (!range) return;
-    var field = range.closest('.field');
-    if (!field || field.dataset.uxWind) return;
-    field.dataset.uxWind = '1';
-    field.classList.add('wind-cell');
+    /* Nur EIN Dial: der erste Range-Treffer ist das Home-Panel (vor Calc im DOM).
+       Nach dem Ersetzen dieses Inputs wuerde der Calc-Range zum "ersten" Treffer
+       und ein zweites Dial (mit Duplikat-ID) erzeugen -- daher frueh raus. */
+    if (document.getElementById('ux-wind-dial')) return;
+    var field = range.closest ? range.closest('.field') : null;
+    /* Home-Panel evtl. ohne .field (nur Labels um die Inputs): dann ist das
+       Elternelement des Range-Inputs der Einfuegepunkt (replaceWith unten). */
+    var host = field || range.parentElement;
+    if (!host || host.dataset.uxWind) return;
+    host.dataset.uxWind = '1';
+    if (field) field.classList.add('wind-cell');
     var cur = parseFloat(range.value) || 0;
     var lay = document.createElement('div');
     lay.className = 'wind-layout';
@@ -88,8 +95,16 @@
   }
 
   function dialEls() {
-    return { dial: document.getElementById('ux-wind-dial'),
-      input: document.querySelector('.wind-side input[data-field="env.windAngleDeg"]'),
+    var dial = document.getElementById('ux-wind-dial');
+    var input = document.querySelector('.wind-side input[data-field="env.windAngleDeg"]');
+    if (!input && dial) {
+      /* Fallback ohne .wind-side-Struktur: Input in der Dial-Umgebung suchen */
+      var host = dial.closest ? (dial.closest('.wind-layout') || dial.parentElement) : dial.parentElement;
+      if (host && host.querySelector) input = host.querySelector('input[data-field="env.windAngleDeg"]');
+    }
+    if (!input) input = document.querySelector('input[data-field="env.windAngleDeg"]');
+    return { dial: dial,
+      input: input,
       val: document.getElementById('wind-angle-val') };
   }
 
@@ -102,7 +117,14 @@
     if (e.dial.getAttribute('aria-valuenow') !== String(deg)) e.dial.setAttribute('aria-valuenow', deg);
     setText(e.val, deg + '°');
     if (e.input && document.activeElement !== e.input) setVal(e.input, String(deg));
-    var q = e.dial.parentElement.querySelectorAll('[data-quick]');
+    /* Weiteres Range-Input (Calc-Tab, wenn Dial im Home sitzt) nur wertmaessig
+       spiegeln -- kein Event feuern, daher kein Loop mit fireField/app.js. */
+    var ranges = document.querySelectorAll('input.range[data-field="env.windAngleDeg"]');
+    for (var j = 0; j < ranges.length; j++) {
+      if (ranges[j] !== e.input && document.activeElement !== ranges[j]) setVal(ranges[j], String(deg));
+    }
+    var qhost = e.dial.parentElement;
+    var q = qhost ? qhost.querySelectorAll('[data-quick]') : [];
     for (var i = 0; i < q.length; i++) q[i].classList.toggle('active', parseInt(q[i].getAttribute('data-quick'), 10) === deg);
   }
 
@@ -169,17 +191,36 @@
   });
   document.addEventListener('click', function (ev) {
     var q = ev.target.closest && ev.target.closest('[data-quick]'); if (!q) return;
-    var inp = dialEls().input; if (inp) fireField(inp, parseInt(q.getAttribute('data-quick'), 10));
+    var v = parseInt(q.getAttribute('data-quick'), 10);
+    syncDial(v); /* Rotor/aria/Range-Sync wie bei Drag+Keydown (fehlte hier) */
+    var inp = dialEls().input; if (inp) fireField(inp, v);
+  });
+  /* Umgekehrte Richtung: Calc-Range bewegt -> Dial/Number-Input im Home nachziehen.
+     Nur syncDial (wertmaessig, kein fireField), app.js hoert selbst auf dem Original-Event. */
+  document.addEventListener('input', function (ev) {
+    var t = ev.target;
+    if (!t || !t.classList || !t.classList.contains('range')) return;
+    if (!t.getAttribute || t.getAttribute('data-field') !== 'env.windAngleDeg') return;
+    syncDial(parseFloat(t.value) || 0);
   });
 
   /* --------------------------------------------------------- B) DROP-KURVE */
-  var chartState = { maxD: 0, unit: 'cm', grid: true, zero: true, refs: true, off: {} };
+  var chartState = { maxD: 0, unit: 'cm', grid: true, zero: true, refs: true, off: {}, effects: { master: false, coriolis: false, spin: false, eotvos: false } };
   var chartCanvas = null, chartRO = null;
   var PAL = [
     { key: 'A', c: '--amber', fb: '#f5a524', dash: [] },
     { key: 'B', c: '--green', fb: '#38d39f', dash: [7, 4] },
     { key: 'A·DB', c: '--blue', fb: '#58a6ff', dash: [2, 4] },
     { key: 'B·DB', c: '--magenta', fb: '#e879f9', dash: [10, 4, 2, 4] }
+  ];
+  /* Lauf-Referenz (Coder 1, optional) + Effekt-Linien nur Datensatz A.
+     Magnus bewusst KEINE eigene Linie/Farbe: magnusCm ist identisch
+     spinDriftCm (ballistics-4dof.js) — ein Phaenomen, eine Linie. */
+  var BARREL_REF_COLOR = '#8a94a6';
+  var EFFECT_DEFS = [
+    { key: 'coriolis', id: 'FX·COR', field: 'coriolisCm', de: 'Coriolis', en: 'Coriolis', color: '#4287f5', dash: [5, 4], width: 1.4 },
+    { key: 'spin', id: 'FX·SPIN', field: 'spinDriftCm', de: 'Spin Drift', en: 'Spin Drift', color: '#f5a524', dash: [5, 4], width: 1.4 },
+    { key: 'eotvos', id: 'FX·EOT', field: 'eotvosCm', de: 'Eötvös', en: 'Eötvös', color: '#38d39f', dash: [5, 4], width: 1.4 }
   ];
 
   function calcPoints(co) {
@@ -205,26 +246,95 @@
     if (p[p.length - 1].y < 0) p = p.map(function (q) { return { d: q.d, y: -q.y }; });
     return p;
   }
+  function isNum(v) { return v !== null && v !== undefined && isFinite(v); } /* isFinite(null) waere true */
+  function barrelRefPoints(co) {
+    var raw = (co && Array.isArray(co.refRows)) ? co.refRows : (window.SniperData && Array.isArray(window.SniperData.refRows) ? window.SniperData.refRows : null);
+    if (!raw) return [];
+    var p = [];
+    raw.forEach(function (r) {
+      if (!r) return;
+      var d = isNum(r.d) ? r.d : r.distance, y = r.dropCm;
+      if (isNum(d) && isNum(y)) p.push({ d: d, y: y });
+    });
+    return p.sort(function (a, b) { return a.d - b.d; });
+  }
+  function effectPoints(co, field) {
+    if (!co || !Array.isArray(co.rows)) return [];
+    var p = [], any = false;
+    co.rows.forEach(function (r) {
+      if (!r || !isNum(r.d)) return;
+      if (isNum(r[field])) { p.push({ d: r.d, y: r[field] }); any = true; }
+      else p.push({ d: r.d, y: null }); /* null = Luecke, keine Linie darueber */
+    });
+    if (!any) return [];
+    while (p.length && !isNum(p[0].y)) p.shift();
+    while (p.length && !isNum(p[p.length - 1].y)) p.pop();
+    return p.sort(function (a, b) { return a.d - b.d; });
+  }
+  function barrelDelta(vis, maxD) {
+    var user = null, ref = null;
+    (vis || []).forEach(function (s) { if (s.id === 'A') user = s; if (s.barrelRef) ref = s; });
+    if (!user || !ref) return null;
+    var best = null;
+    user.pts.forEach(function (p) {
+      if (p.d > maxD || !isNum(p.y)) return;
+      var rp = null, bd = Infinity;
+      ref.pts.forEach(function (q) {
+        if (q.d > maxD || !isNum(q.y)) return;
+        var dd = Math.abs(q.d - p.d);
+        if (dd < bd) { bd = dd; rp = q; }
+      });
+      if (!rp || bd > 1) return; /* nur gemeinsame Distanzen (Toleranz 1 m) */
+      if (!best || p.d > best.d) best = { d: p.d, y: p.y, delta: p.y - rp.y };
+    });
+    return best;
+  }
   function collectSeries() {
     var d = window.SniperData; if (!d) return [];
     var out = [];
     [['A', d.A, 0], ['B', d.B, 1]].forEach(function (pr) {
-      var co = pr[1], ix = pr[2]; if (!co || !co.sel) return;
-      var name = co.sel.caliber + ' · ' + co.sel.entry.n;
+      var co = pr[1], ix = pr[2]; if (!co) return;
+      var selName = (co.sel && co.sel.entry) ? ((co.sel.caliber || '') + ' · ' + co.sel.entry.n) : '';
       var cp = calcPoints(co);
-      if (cp.length) out.push({ id: PAL[ix].key, label: pr[0] + ' · ' + name, color: cssVar(PAL[ix].c, PAL[ix].fb), dash: PAL[ix].dash, pts: cp, ref: false });
+      if (cp.length) {
+        var label = selName ? pr[0] + ' · ' + selName : pr[0];
+        if (ix === 0 && isNum(co.barrelUserMm)) label += ' · ' + L('Meine Waffe', 'My weapon') + ' (' + co.barrelUserMm + ' mm)';
+        out.push({ id: PAL[ix].key, label: label, color: cssVar(PAL[ix].c, PAL[ix].fb), dash: PAL[ix].dash, pts: cp, ref: false });
+      }
+      if (ix === 0) {
+        var bp = barrelRefPoints(co);
+        if (bp.length) {
+          var brefMm = isNum(co.barrelRefMm) ? co.barrelRefMm : (isNum(d.barrelRefMm) ? d.barrelRefMm : null);
+          out.push({ id: 'A·LAUF', label: L('Referenz (DB-Lauf' + (brefMm != null ? ', ' + brefMm + ' mm' : '') + ')', 'Reference (DB barrel' + (brefMm != null ? ', ' + brefMm + ' mm' : '') + ')'), color: BARREL_REF_COLOR, dash: [6, 4], width: 1.8, pts: bp, ref: false, barrelRef: true });
+        }
+      }
       var rp = refPoints(co);
       if (rp.length) { var pi = ix + 2; out.push({ id: PAL[pi].key, label: PAL[pi].key + ' · ' + L('Hersteller', 'Manufacturer'), color: cssVar(PAL[pi].c, PAL[pi].fb), dash: PAL[pi].dash, pts: rp, ref: true }); }
     });
+    /* Effekt-Linien: nur A, nur wenn per Checkbox aktiviert, keine Solver-Aufrufe. */
+    if (d.A && chartState.effects) {
+      EFFECT_DEFS.forEach(function (fx) {
+        if (!chartState.effects[fx.key]) return;
+        var ep = effectPoints(d.A, fx.field);
+        if (ep.length) out.push({ id: fx.id, label: L(fx.de, fx.en), color: fx.color, dash: fx.dash, width: fx.width, pts: ep, ref: false, effect: true });
+      });
+    }
     return out;
   }
 
   function mountChart() {
     if (document.getElementById('ux-drop-chart')) return;
-    var res = document.getElementById('results');
-    if (!res || !document.querySelector('.result-card')) return;
+    /* Hero-Slot gewinnt: Chart in #hero-drop-slot, kompakt, KEINE Abhaengigkeit
+       von #results/.result-card mehr (Daten aus window.SniperData wie bisher).
+       Ohne Slot exakt das bisherige Legacy-Verhalten als Fallback. */
+    var slot = document.getElementById('hero-drop-slot');
+    var res = null;
+    if (!slot) {
+      res = document.getElementById('results');
+      if (!res || !document.querySelector('.result-card')) return;
+    }
     var c = document.createElement('div');
-    c.className = 'card chart-card'; c.id = 'ux-drop-chart';
+    c.className = 'card chart-card' + (slot ? ' chart-compact' : ''); c.id = 'ux-drop-chart';
     c.innerHTML =
       '<div class="chart-head"><h3>' + L('Flugbahn · Geschossfall', 'Trajectory · Bullet Drop') + '</h3><div class="chart-legend" id="ux-legend"></div></div>' +
       '<div class="chart-controls"><span class="control-label">' + L('Distanz', 'Range') + '</span>' +
@@ -234,10 +344,14 @@
       '<button type="button" class="btn btn-small" id="ux-grid">' + L('Raster', 'Grid') + '</button>' +
       '<button type="button" class="btn btn-small" id="ux-zero">' + L('Nulllinie', 'Zero line') + '</button>' +
       '<button type="button" class="btn btn-small" id="ux-refs">' + L('DB-Referenz', 'DB reference') + '</button>' +
+      '<label style="display:inline-flex;align-items:center;gap:4px;font-size:.78rem;color:var(--text-dim);cursor:pointer"><input type="checkbox" id="ux-fx-master" style="accent-color:var(--amber)">' + L('Effekt-Linien', 'Effect lines') + '</label>' +
+      '<label style="display:inline-flex;align-items:center;gap:4px;font-size:.78rem;color:var(--text-dim);cursor:pointer"><input type="checkbox" id="ux-fx-coriolis" style="accent-color:#4287f5">Coriolis</label>' +
+      '<label style="display:inline-flex;align-items:center;gap:4px;font-size:.78rem;color:var(--text-dim);cursor:pointer"><input type="checkbox" id="ux-fx-spin" style="accent-color:#f5a524">Spin Drift</label>' +
+      '<label style="display:inline-flex;align-items:center;gap:4px;font-size:.78rem;color:var(--text-dim);cursor:pointer"><input type="checkbox" id="ux-fx-eotvos" style="accent-color:#38d39f">Eötvös</label>' +
       '<button type="button" class="btn btn-small btn-primary" id="ux-export">PNG</button></div>' +
       '<div class="chart-wrap"><canvas class="drop-canvas" id="ux-canvas"></canvas><div class="chart-tip" id="ux-tip"></div><div class="chart-empty" id="ux-empty" hidden></div></div>' +
       '<p class="hint">' + L('Positiv = Treffpunkt unter der Visierlinie, Kurve faellt nach unten. Hersteller-Werte werden auf dieselbe Konvention normalisiert.', 'Positive = impact below line of sight, curve falls downward. Manufacturer values normalized to the same convention.') + '</p>';
-    res.insertAdjacentElement('afterend', c);
+    if (slot) slot.appendChild(c); else res.insertAdjacentElement('afterend', c);
     chartCanvas = c.querySelector('#ux-canvas');
     setVal(c.querySelector('#ux-maxd'), String(chartState.maxD));
     setVal(c.querySelector('#ux-unit'), chartState.unit);
@@ -256,6 +370,23 @@
     if (g) g.classList.toggle('btn-primary', chartState.grid);
     if (z) z.classList.toggle('btn-primary', chartState.zero);
     if (r) r.classList.toggle('btn-primary', chartState.refs);
+    var fx = chartState.effects || {};
+    function setChk(id, v) { var el = document.getElementById(id); if (el && el.checked !== !!v) el.checked = !!v; }
+    setChk('ux-fx-master', fx.master); setChk('ux-fx-coriolis', fx.coriolis);
+    setChk('ux-fx-spin', fx.spin); setChk('ux-fx-eotvos', fx.eotvos);
+  }
+  function handleEffectToggle(el) {
+    if (!el || !el.id || !chartState.effects) return;
+    var fx = chartState.effects;
+    if (el.id === 'ux-fx-master') {
+      fx.coriolis = fx.spin = fx.eotvos = fx.master = !!el.checked;
+    } else {
+      var key = el.id === 'ux-fx-coriolis' ? 'coriolis' : el.id === 'ux-fx-spin' ? 'spin' : el.id === 'ux-fx-eotvos' ? 'eotvos' : null;
+      if (!key) return;
+      fx[key] = !!el.checked;
+      fx.master = !!(fx.coriolis || fx.spin || fx.eotvos);
+    }
+    syncChartButtons(); drawChart();
   }
   function convY(cm, d) {
     if (chartState.unit === 'm') return cm / 100;
@@ -291,7 +422,7 @@
     var maxD = chartState.maxD;
     if (!maxD) { series.forEach(function (s) { s.pts.forEach(function (p) { if (p.d > maxD) maxD = p.d; }); }); maxD = Math.max(100, Math.ceil(maxD / 100) * 100); }
     var yMin = 0, yMax = 0;
-    series.forEach(function (s) { s.pts.forEach(function (p) { if (p.d > maxD) return; var y = convY(p.y, p.d); if (y < yMin) yMin = y; if (y > yMax) yMax = y; }); });
+    series.forEach(function (s) { s.pts.forEach(function (p) { if (p.d > maxD || !isNum(p.y)) return; var y = convY(p.y, p.d); if (y < yMin) yMin = y; if (y > yMax) yMax = y; }); });
     if (yMin === yMax) { yMin -= 1; yMax += 1; }
     var pad = (yMax - yMin) * 0.12; yMin -= pad; yMax += pad;
     var PL = 54, PR = 14, PT = 14, PB = 28, iw = W - PL - PR, ih = H - PT - PB;
@@ -312,10 +443,14 @@
       ctx.beginPath(); ctx.moveTo(PL, Y(0)); ctx.lineTo(PL + iw, Y(0)); ctx.stroke(); ctx.setLineDash([]);
     }
     series.forEach(function (s) {
-      ctx.strokeStyle = s.color; ctx.lineWidth = 2.2; ctx.setLineDash(s.dash);
+      ctx.strokeStyle = s.color; ctx.lineWidth = s.width || 2.2; ctx.setLineDash(s.dash);
       ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.beginPath();
       var st = false;
-      s.pts.forEach(function (p) { if (p.d > maxD) return; var x = X(p.d), y = Y(convY(p.y, p.d)); if (!st) { ctx.moveTo(x, y); st = true; } else ctx.lineTo(x, y); });
+      s.pts.forEach(function (p) {
+        if (p.d > maxD || !isNum(p.y)) { st = false; return; }
+        var x = X(p.d), y = Y(convY(p.y, p.d));
+        if (!st) { ctx.moveTo(x, y); st = true; } else ctx.lineTo(x, y);
+      });
       ctx.stroke(); ctx.setLineDash([]);
     });
     if (hoverD != null) {
@@ -326,18 +461,33 @@
         ctx.fillStyle = s.color; ctx.beginPath(); ctx.arc(X(p.d), Y(convY(p.y, p.d)), 4, 0, Math.PI * 2); ctx.fill();
       });
     }
+    var bd = barrelDelta(series, maxD);
+    if (bd) {
+      var bx = X(bd.d), by = Y(convY(bd.y, bd.d));
+      ctx.font = '700 10px ' + cssVar('--font-num', 'monospace'); ctx.fillStyle = BARREL_REF_COLOR;
+      ctx.textAlign = bx > PL + iw - 130 ? 'right' : 'left';
+      ctx.fillText(L('Δ Lauf: ', 'Δ barrel: ') + (bd.delta >= 0 ? '+' : '') + bd.delta.toFixed(1) + ' cm', ctx.textAlign === 'right' ? bx - 6 : bx + 6, Math.max(PT + 10, Math.min(PT + ih - 4, by - 8)));
+    }
     ctx.textAlign = 'left'; ctx.fillStyle = cText;
     ctx.fillText(L('Distanz', 'Distance') + ' (' + xU() + ')', PL, H - 10);
   }
   function fmtY(y) { var a = Math.abs(y); return (a >= 100 ? y.toFixed(0) : a >= 10 ? y.toFixed(1) : y.toFixed(2)) + ''; }
   function niceStep(r) { var p = Math.pow(10, Math.floor(Math.log10(r || 1))), n = r / p; return (n < 1.5 ? 1 : n < 3.5 ? 2 : n < 7.5 ? 5 : 10) * p; }
-  function nearest(pts, d, maxD) { var b = null, bd = Infinity; pts.forEach(function (p) { if (p.d > maxD) return; var f = Math.abs(p.d - d); if (f < bd) { bd = f; b = p; } }); return b; }
+  function nearest(pts, d, maxD) { var b = null, bd = Infinity; pts.forEach(function (p) { if (p.d > maxD || !isNum(p.y)) return; var f = Math.abs(p.d - d); if (f < bd) { bd = f; b = p; } }); return b; }
   function buildLegend() {
     var leg = document.getElementById('ux-legend'); if (!leg) return;
-    setHTML(leg, collectSeries().map(function (s) {
+    var all = collectSeries();
+    var html = all.map(function (s) {
       var off = chartState.off[s.id] || (s.ref && !chartState.refs);
-      return '<button type="button" class="legend-item' + (off ? ' off' : '') + '" data-series="' + s.id + '"><span class="legend-dot" style="background:' + s.color + ';box-shadow:0 0 8px ' + s.color + '55"></span>' + s.label + '</button>';
-    }).join(''));
+      var dot = (s.barrelRef || s.effect)
+        ? '<span class="legend-dot" style="background:transparent;border-top:3px dashed ' + s.color + ';height:0;border-radius:0;box-shadow:none"></span>'
+        : '<span class="legend-dot" style="background:' + s.color + ';box-shadow:0 0 8px ' + s.color + '55"></span>';
+      return '<button type="button" class="legend-item' + (off ? ' off' : '') + '" data-series="' + s.id + '">' + dot + s.label + '</button>';
+    }).join('');
+    if (all.some(function (s) { return s.id === 'A' || s.barrelRef || s.effect; })) {
+      html += '<span class="legend-item" style="cursor:default;opacity:.8" title="' + L('Magnus und Spin Drift sind dieselbe physikalische Größe – eine Linie, keine zweite Kurve.', 'Magnus and spin drift are the same physical quantity – one line, no second curve.') + '">' + L('Magnus = Spin Drift (gleiche Größe, eine Linie)', 'Magnus = spin drift (same quantity, one line)') + '</span>';
+    }
+    setHTML(leg, html);
   }
   function chartHover(ev) {
     var cv = chartCanvas; if (!cv) return;
@@ -362,11 +512,14 @@
     drawChart(d);
   }
   document.addEventListener('change', function (ev) {
+    if (!ev.target || !ev.target.id) return;
     if (ev.target.id === 'ux-maxd') { chartState.maxD = parseInt(ev.target.value, 10) || 0; drawChart(); }
     if (ev.target.id === 'ux-unit') { chartState.unit = ev.target.value; drawChart(); }
+    if (ev.target.id.indexOf('ux-fx-') === 0) handleEffectToggle(ev.target);
   });
   document.addEventListener('click', function (ev) {
     var t = ev.target;
+    if (t && t.id && t.id.indexOf('ux-fx-') === 0) { handleEffectToggle(t); return; }
     if (t.id === 'ux-grid') { chartState.grid = !chartState.grid; syncChartButtons(); drawChart(); }
     if (t.id === 'ux-zero') { chartState.zero = !chartState.zero; syncChartButtons(); drawChart(); }
     if (t.id === 'ux-refs') { chartState.refs = !chartState.refs; syncChartButtons(); drawChart(); }

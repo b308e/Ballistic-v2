@@ -1,7 +1,20 @@
 /* ============================================================================
    sw.js — Service Worker der Sniper-Ballistik-PWA
    ----------------------------------------------------------------------------
-   Cache-Version: sniper-v0.140  (Stand: 2026-12-13, App v1.2.0)
+   Cache-Version: sniper-v0.142  (Stand: 2026-12-15, App v1.4.0)
+
+   Änderung v0.142 (App v1.4.0):
+     - Neuer Startbildschirm (home) als Default: Hero-Turm-Korrekturen,
+       Wind-Dial, Wetter kompakt, Drop-Chart im Hero-Slot; Waffe & Patrone
+       im eigenen Rechner-Tab. Dark-Mode-Designsystem in style.css (Absch. 19)
+
+   Änderung v0.141 (App v1.3.0):
+     - Punkt 4: Lauflänge→v0-Korrektur, Drallrichtung im Profil; Punkt 5:
+       Referenz-Lauf-Linie/-Tabelle mit Δ Lauf; Punkt 6: Effekt-Linien
+       (Coriolis/Spin Drift/Eötvös) im Chart; Punkt 7: Eigene Laborierungen
+       (Envelope customAmmo); Punkt 8: BC-Schätzung aus Messwerten
+       (ballistics-bc-estimate.js neu im Precache); Punkt 9.2: Bluetooth-
+       Trennung bei Tab-Wechsel
    Strategie:
      - Navigation (HTML):  Network-first, Offline-Fallback auf gecachtes index.html
      - sw.js selbst:       Network-first, damit die Versions-Karte frisch liest
@@ -32,7 +45,7 @@
    ========================================================================== */
 'use strict';
 
-var CACHE_VERSION = 'sniper-v0.140';
+var CACHE_VERSION = 'sniper-v0.142';
 var CACHE_NAME = 'sniper-' + CACHE_VERSION;
 
 /* Alle App-Assets relativ zum SW-Scope (funktioniert auf GitHub Pages
@@ -45,6 +58,7 @@ var PRECACHE_ASSETS = [
   './style.css',
   './ballistics.js',
   './ballistics-4dof.js',
+  './ballistics-bc-estimate.js',
   './ammo-db-long.js',
   './ammo-db-short.js',
   './app.js',

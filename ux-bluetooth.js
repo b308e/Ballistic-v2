@@ -35,7 +35,8 @@ var bt = {
   kind: null,          /* 'polar' | 'kestrel' | 'unknown' */
   heartRate: null,
   kestrelEndpoints: [],/* [{service, char}] — gefundene notifizierbare Characteristics */
-  listeners: []        /* onChange(fn) */
+  listeners: [],       /* onChange(fn) */
+  visibilityDisconnectRegistered: false /* Guard fuer 9.2-Listener (nur einmal registrieren) */
 };
 
 function emit() {
@@ -158,6 +159,23 @@ function disconnect() {
   emit();
 }
 
+/* Punkt 9.2: Bluetooth bei Tab-Wechsel/Seitenende trennen — nur Trennung, KEIN
+   Auto-Reconnect bei Sichtbarkeit. pagehide als Mobile-Fallback (gleiches
+   Verhalten, kein Toast). Guard-Flag am bt-Objekt: runOnBoot kann mehrfach
+   laufen (app.js + DOMContentLoaded-Fallback unten), Listener nur einmal. */
+function disconnectIfConnected() {
+  if (bt.device && bt.device.gatt && bt.device.gatt.connected) disconnect();
+}
+function registerVisibilityDisconnect() {
+  if (bt.visibilityDisconnectRegistered) return;
+  bt.visibilityDisconnectRegistered = true;
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden === true) disconnectIfConnected();
+  });
+  window.addEventListener('pagehide', disconnectIfConnected);
+}
+registerVisibilityDisconnect(); /* sofort beim Laden; runOnBoot-Aufruf unten ist per Guard Noop */
+
 /* --- UI -------------------------------------------------------------------*/
 function statusLabel() {
   if (!bt.supported) return t('btUnsupported');
@@ -230,6 +248,7 @@ function refreshUi() { renderSettingsCard(); renderBadge(); }
 
 /* Boot-Nachlauf: wird von app.js aufgerufen; ohne Unterstuetzung Noop. */
 function runOnBoot() {
+  registerVisibilityDisconnect(); /* 9.2-Guard: nur einmal, auch bei Mehrfach-Boot */
   if (!bt.supported) { renderSettingsCard(); return; } /* Hinweis trotzdem zeigen */
   onBtChange(refreshUi);
   refreshUi();

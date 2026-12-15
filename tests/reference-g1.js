@@ -49,6 +49,7 @@
   function integrate(opts) {
     var v0 = opts.v0, bc = opts.bc, rho = opts.rho, sound = opts.sound;
     var dt = opts.dt || 0.0005;
+    var cdFn = opts.cdFn || null; // optional: eigene Cd(Mach)-Kurve (sonst G1_CITED)
     var x = 0, y = 0, vx = v0, vy = 0, t = 0;
     var out = [];
     var targets = opts.targets;
@@ -56,12 +57,12 @@
     while (ti < targets.length && t < 60) {
       var v = Math.sqrt(vx * vx + vy * vy);
       var mach = v / sound;
-      var k = DRAG_SI * rho * cd(G1_CITED, mach) / bc;  // 1/m
+      var k = DRAG_SI * rho * (cdFn ? cdFn(mach) : cd(G1_CITED, mach)) / bc;  // 1/m
       // RK2 (midpoint)
       var ax1 = -k * v * vx, ay1 = -k * v * vy - GRAVITY;
       var mx = vx + ax1 * dt / 2, my = vy + ay1 * dt / 2;
       var mv = Math.sqrt(mx * mx + my * my);
-      var mk = DRAG_SI * rho * cd(G1_CITED, mv / sound) / bc;
+      var mk = DRAG_SI * rho * (cdFn ? cdFn(mv / sound) : cd(G1_CITED, mv / sound)) / bc;
       var ax = -mk * mv * mx, ay = -mk * mv * my - GRAVITY;
       vx += ax * dt; vy += ay * dt;
       x += vx * dt; y += vy * dt; t += dt;
