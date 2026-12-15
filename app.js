@@ -606,6 +606,12 @@
     var canSg = weightGr !== null && diamIn !== null && twistIn !== null && twistIn !== 0 && lengthMm !== null;
     out.noLength = !canSg;
 
+    /* Druck unberuehrt auf Default (1013.25) + Hoehe gesetzt -> null an die
+       Engine = ISA-Standarddruck der Hoehe statt Meereshoehendruck
+       (Tiefenpruefung D1b: bei 3000 m sonst ~44 % Dichtefehler). Explizit
+       gesetzte Stationsdruesse (z. B. aus Wetterabruf) werden uebernommen. */
+    var pressIn = num(state.env.pressureHpa);
+    var altIn = num(state.env.altitudeM);
     var inputs = {
       v0Ms: v0Used, bc: bc, bcForm: form,
       weightGr: weightGr !== null ? weightGr : 1,
@@ -615,7 +621,7 @@
       azimuthDeg: num(state.env.azimuthDeg) || 0,
       inclDeg: num(state.env.shotAngleDeg) || 0,
       tempC: num(state.env.tempC) != null ? num(state.env.tempC) : 15,
-      pressureHpa: num(state.env.pressureHpa) != null ? num(state.env.pressureHpa) : 1013.25,
+      pressureHpa: (pressIn != null && !(altIn != null && pressIn === 1013.25)) ? pressIn : null,
       humidity: num(state.env.humidityPct) != null ? num(state.env.humidityPct) / 100 : 0.5,
       altitudeM: num(state.env.altitudeM) != null ? num(state.env.altitudeM) : 0,
       windSpeedMs: num(state.env.windSpeedMs) || 0,

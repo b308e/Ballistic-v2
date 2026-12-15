@@ -126,6 +126,9 @@
        rho = p_dry/(R_d*T) + e/(R_v*T),  e = humidity * e_sat(T)
      Ohne pressureHpa gilt der ICAO-Standarddruck der Höhe altitudeM. */
   function computeAtmosphere(tempC, pressureHpa, humidity, altitudeM) {
+    if (typeof tempC !== 'number' || !isFinite(tempC)) tempC = 15;
+    if (typeof humidity !== 'number' || !isFinite(humidity)) humidity = 0;
+    if (typeof altitudeM !== 'number' || !isFinite(altitudeM)) altitudeM = 0;
     var T = tempC + 273.15;
     var pressure;
     if (pressureHpa !== null && pressureHpa !== undefined && isFinite(pressureHpa)) {
@@ -158,16 +161,29 @@
   /* ------------------------------------------------------- Miller Twist Rule
      SG = 30*m / (d³ * l * (1+l²) * t²) * (v/2800 fps)^(1/3) * exp(2*3.158e-5*h_ft)
      l = bulletLengthIn/diameterIn (ECHTE Länge, Pflichtfeld für SG). */
-  function millerStability(weightGr, diameterIn, bulletLengthIn, twistIn, v0Ms, altitudeM) {
+  function millerStability(weightGr, diameterIn, bulletLengthIn, twistIn, v0Ms, altitudeM, tempC, pressureHpa) {
+    if (!isFinite(weightGr) || !isFinite(diameterIn) || !isFinite(bulletLengthIn) ||
+        !isFinite(twistIn) || !isFinite(v0Ms) ||
+        weightGr <= 0 || diameterIn <= 0 || bulletLengthIn <= 0 || twistIn === 0 || v0Ms <= 0) {
+      return null;
+    }
     var l = bulletLengthIn / diameterIn;
     var t = Math.abs(twistIn) / diameterIn;
     var sBase = 30 * weightGr /
       (diameterIn * diameterIn * diameterIn * l * (1 + l * l) * t * t);
     var vFps = v0Ms / FPS_TO_MS;
     var fVel = Math.pow(Math.max(vFps, 1) / 2800, 1 / 3);
-    var hFt = (altitudeM || 0) / FPS_TO_MS;
-    var fAlt = Math.exp(2 * 3.158e-5 * hFt);
-    return sBase * fVel * fAlt;
+    /* Standard-Miller-Wetterkorrektur: SG ~ T/P (duennere Luft = stabiler).
+       Fehlende Wetterwerte -> ISA-Standard der Hoehe. Ersetzt die fruehere
+       reine Hoehen-Exponentialformel, die SG in der Hoehe um bis ~38 %
+       ueberschaetzte (Tiefenpruefung 2026-12-15). */
+    var altClamped = Math.max(-1000, Math.min(11000, isFinite(altitudeM) ? altitudeM : 0));
+    var tIsaC = 15 - 0.0065 * altClamped;
+    var pIsaHpa = 1013.25 * Math.pow((288.15 - 0.0065 * altClamped) / 288.15, 5.25588);
+    var tUse = isFinite(tempC) ? tempC : tIsaC;
+    var pUse = (isFinite(pressureHpa) && pressureHpa > 0) ? pressureHpa : pIsaHpa;
+    var fAtmo = ((tUse * 9 / 5 + 491.67) / 518.67) * (29.9213 / (pUse * 0.0295299830714));
+    return sBase * fVel * fAtmo;
   }
 
   /* ------------------------------------------------------------- Entry-Point */
@@ -195,10 +211,24 @@
     var latitudeDeg    = requireNumber('latitudeDeg');
     var azimuthDeg     = requireNumber('azimuthDeg');
     var inclDeg        = requireNumber('inclDeg');
-    var tempC          = requireNumber('tempC');
-    var pressureHpa    = requireNumber('pressureHpa');
+    var tempC          = inputs.tempC;
+    if (tempC !== undefined && tempC !== null &&
+        (typeof tempC !== 'number' || !isFinite(tempC))) {
+      errors.push('solve4DOF: inputs.tempC muss eine endliche Zahl sein (oder null = ISA-Temperatur der Hoehe)');
+      tempC = null;
+    }
+    var pressureHpa    = inputs.pressureHpa;
+    if (pressureHpa !== undefined && pressureHpa !== null &&
+        (typeof pressureHpa !== 'number' || !isFinite(pressureHpa))) {
+      errors.push('solve4DOF: inputs.pressureHpa muss eine endliche Zahl sein (oder null = ISA-Druck der Hoehe)');
+      pressureHpa = null;
+    }
     var humidity       = requireNumber('humidity');
     var altitudeM      = requireNumber('altitudeM');
+    if (tempC === null || tempC === undefined) {
+      var altForTemp = Math.max(-1000, Math.min(11000, altitudeM || 0));
+      tempC = 15 - 0.0065 * altForTemp;
+    }
     var windSpeedMs    = requireNumber('windSpeedMs');
     var windDirDeg     = requireNumber('windDirDeg');
     var zeroDistanceM  = requireNumber('zeroDistanceM');
@@ -228,6 +258,21 @@
     if (zeroDistanceM !== null && zeroDistanceM <= 0) {
       errors.push('solve4DOF: zeroDistanceM > 0 erforderlich');
     }
+    if (latitudeDeg !== null && Math.abs(latitudeDeg) > 90) {
+      errors.push('solve4DOF: latitudeDeg muss in [-90,90] liegen');
+    }
+    if (inclDeg !== null && Math.abs(inclDeg) > 90) {
+      errors.push('solve4DOF: inclDeg muss in [-90,90] liegen');
+    }
+    if (sightHeightIn !== null && sightHeightIn < 0) {
+      errors.push('solve4DOF: sightHeightIn muss >= 0 sein');
+    }
+    if (windSpeedMs !== null && windSpeedMs < 0) {
+      errors.push('solve4DOF: windSpeedMs muss >= 0 sein');
+    }
+    if (pressureHpa !== null && pressureHpa <= 0) {
+      errors.push('solve4DOF: pressureHpa > 0 erforderlich');
+    }
 
     var stepM = (inputs.stepM !== undefined && inputs.stepM !== null) ? inputs.stepM : 50;
     var maxDistanceM = (inputs.maxDistanceM !== undefined && inputs.maxDistanceM !== null)
@@ -253,6 +298,12 @@
     };
 
     var warnings = [];
+    if (stepM > maxDistanceM) {
+      warnings.push('stepM > maxDistanceM: Samples nur an 0 und maxDistanceM');
+    }
+    if (maxDistanceM < zeroDistanceM) {
+      warnings.push('maxDistanceM < zeroDistanceM: Zero liegt jenseits der berechneten Distanz');
+    }
     var atmo = computeAtmosphere(tempC, pressureHpa, humidity, altitudeM);
 
     /* SG nur aus echter Geschosslänge. */
@@ -261,7 +312,7 @@
       if (twistIn === 0) {
         warnings.push('SG nicht berechenbar: twistIn = 0 (Miller Twist Rule)');
       } else {
-        sg = millerStability(weightGr, diameterIn, bulletLengthIn, twistIn, v0Ms, altitudeM);
+        sg = millerStability(weightGr, diameterIn, bulletLengthIn, twistIn, v0Ms, altitudeM, tempC, atmo.pressure);
         if (!isFinite(sg) || sg <= 0) sg = null;
       }
     } else {
@@ -276,7 +327,7 @@
     var magnusActive = flags.magnus && sg !== null;
     if (flags.magnus && sg === null) {
       warnings.push('Spin Drift deaktiviert: SG nicht verfuegbar ' +
-        '(bulletLengthIn fehlt) — Deltas bleiben 0');
+        '(' + (bulletLengthProvided ? 'twistIn = 0' : 'bulletLengthIn fehlt') + ') — Deltas bleiben 0');
     }
 
     /* Geometrie */

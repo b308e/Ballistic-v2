@@ -252,7 +252,7 @@
     var tempC = toNum(opts.tempC);
     var pressureHpa = toNum(opts.pressureHpa);
     if (tempC !== null) sg *= ((tempC * 9 / 5 + 32) + 460) / 519;
-    if (pressureHpa !== null) sg *= (pressureHpa * 0.0295299830714) / 29.92;
+    if (pressureHpa !== null) sg *= 29.92 / (pressureHpa * 0.0295299830714);
     if (!isFinite(sg) || sg <= 0) return null;
     return {
       sg: sg,

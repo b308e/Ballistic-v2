@@ -1,7 +1,14 @@
 /* ============================================================================
    sw.js — Service Worker der Sniper-Ballistik-PWA
    ----------------------------------------------------------------------------
-   Cache-Version: sniper-v0.142  (Stand: 2026-12-15, App v1.4.0)
+   Cache-Version: sniper-v0.143  (Stand: 2026-12-15, App v1.4.1)
+
+   Änderung v0.143 (App v1.4.1): Tiefenpruefung-Fixes (8 Agenten, s. Bericht)
+     - Miller-Sg mit T/P-Wetterkorrektur (statt Hoehen-Exponentialformel,
+       +38 % Fehler bei 3000 m behoben); Legacy-Miller Druckfaktor invertiert korrigiert
+     - ISA-Fallback erreichbar: pressureHpa/tempC optional in solve4DOF;
+       App nutzt ISA-Druck bei nur gesetzter Hoehe; Range-Checks (Lat/Incl/Wind/Sicht)
+     - DB: 6mm ARC ref.v entfernt, Norma ODIN .308 ref.e neu berechnet, GEE/MRD dokumentiert
 
    Änderung v0.142 (App v1.4.0):
      - Neuer Startbildschirm (home) als Default: Hero-Turm-Korrekturen,
@@ -45,7 +52,7 @@
    ========================================================================== */
 'use strict';
 
-var CACHE_VERSION = 'sniper-v0.142';
+var CACHE_VERSION = 'sniper-v0.143';
 var CACHE_NAME = 'sniper-' + CACHE_VERSION;
 
 /* Alle App-Assets relativ zum SW-Scope (funktioniert auf GitHub Pages

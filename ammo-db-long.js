@@ -27,6 +27,14 @@
  *
  * KONVENTION: dropCm.values POSITIV = tief. Fehlende Werte sind null.
  * drallReferenzIn = Drall des HERSTELLER-Testlaufs, nur informativ.
+ * GEE (Guniner Effective Range / Fleckschussweite): Herstellerangabe der
+ *   Distanz, auf die die Waffe mit typischer Visiermontage eingeschossen
+ *   wird; die Bahn kreuzt dort die Sichtlinie ein zweites Mal (Max-Ordinate
+ *   dazwischen ~4 cm, Tiefenpruefung 2026-12-15 ueber 18 Eintraege).
+ *   In der App nur Anzeige-Chip — die Rechnung nutzt Zero (Profil/Setup),
+ *   NICHT die GEE (bei Zero != GEE ist drop@GEE daher nicht 0).
+ * MRD: derzeit bei allen Eintraegen null (keine Herstellerangabe in CSV v4);
+ *   Chip zeigt "–". Feld erst befuellen, wenn eine Definition/Quelle vorliegt.
  * ==========================================================================*/
 
 window.AMMO_DB_VERSION_LONG = "2026-12-13-aus-CSV-v4";
@@ -226,8 +234,8 @@ window.AMMO_DB_LONG = {
   "6mm ARC": [
     { n: "Hornady Match 108 gr ELD Match", g: 108, bcG1: 0.536, bcG7: 0.27, v0: 838, barrelMm: 368,
       bulletLengthMm: 31.8, mrd: null, gee: null, generic: false, verified: false,
-      sourceUrl: "hornady.com", sourceNote: "Kurzer Testlauf 368 mm",
-      ref: { distances: [0,100,200,300], v: [838,661,616,573], e: [null,null,null,null] },
+      sourceUrl: "hornady.com", sourceNote: "Kurzer Testlauf 368 mm; ref.v@100-300 entfernt (physikalisch unplausible Uebernahme 661/616/573, Tiefenpruefung 2026-12-15)",
+      ref: { distances: [0,100,200,300], v: [838,null,null,null], e: [null,null,null,null] },
       dropCm: { distances: [], values: [], zero: null } }
   ],
 
@@ -536,9 +544,9 @@ window.AMMO_DB_LONG = {
       ref: { distances: [0,100,200,300], v: [800,752,707,662], e: [null,3308,2924,2564] },
       dropCm: { distances: [], values: [], zero: null } },
     { n: "Norma ODIN 150 gr", g: 150, bcG1: 0.419, bcG7: 0.21, v0: 870, barrelMm: null,
-      bulletLengthMm: null, mrd: null, gee: null, generic: false, verified: true,
-      sourceUrl: "ballisticsboard.com / norma-ammunition.com", sourceNote: "Yard-Tabelle konvertiert; Vorzeichen gedreht; CSV v4: ref +457.2 m (v=676)",
-      ref: { distances: [0,45.72,91.44,182.88,274.32,457.2], v: [870,845,802,737,676,676], e: [null,2907,2630,2219,1866,null] },
+      bulletLengthMm: null, mrd: null, gee: null, generic: false, verified: false,
+      sourceUrl: "ballisticsboard.com / norma-ammunition.com", sourceNote: "Yard-Tabelle konvertiert; Vorzeichen gedreht; CSV v4: ref +457.2 m (v=676); Korrigiert 2026-12-15: ref.e aus 1/2mv^2 neu berechnet (alt ~19% zu niedrig), v@457.2 entfernt (Dublette zu 274.32 m), verified zurueckgesetzt",
+      ref: { distances: [0,45.72,91.44,182.88,274.32,457.2], v: [870,845,802,737,676,null], e: [null,3470,3126,2640,2221,null] },
       dropCm: { distances: [91.44,182.88,274.32], values: [0,8.89,33.02], zero: 91.44 } },
     { n: "Norma ODIN 162 gr", g: 162, bcG1: 0.416, bcG7: 0.208, v0: 825, barrelMm: 610,
       bulletLengthMm: null, mrd: null, gee: null, generic: false, verified: true,
