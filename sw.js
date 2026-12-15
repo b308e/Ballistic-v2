@@ -1,7 +1,13 @@
 /* ============================================================================
    sw.js — Service Worker der Sniper-Ballistik-PWA
    ----------------------------------------------------------------------------
-   Cache-Version: sniper-v0.143  (Stand: 2026-12-15, App v1.4.1)
+   Cache-Version: sniper-v0.144  (Stand: 2026-12-15, App v1.5.0)
+
+   Änderung v0.144 (App v1.5.0):
+     - Physik-Schulung (Sektion 'training'): isolierte Effekt-Simulationen
+       (Coriolis, Eoetvoes, Spin Drift, Transsonik, Wind, Dichte, Neigung)
+       mit Delta-Kurven, Impact-Diagramm, Δ-Modus im Haupt-Chart und
+       Effekt-Marker in der ZF-Simulation. Neue Module ux-training*.js im Precache
 
    Änderung v0.143 (App v1.4.1): Tiefenpruefung-Fixes (8 Agenten, s. Bericht)
      - Miller-Sg mit T/P-Wetterkorrektur (statt Hoehen-Exponentialformel,
@@ -52,7 +58,7 @@
    ========================================================================== */
 'use strict';
 
-var CACHE_VERSION = 'sniper-v0.143';
+var CACHE_VERSION = 'sniper-v0.144';
 var CACHE_NAME = 'sniper-' + CACHE_VERSION;
 
 /* Alle App-Assets relativ zum SW-Scope (funktioniert auf GitHub Pages
@@ -69,6 +75,9 @@ var PRECACHE_ASSETS = [
   './ammo-db-long.js',
   './ammo-db-short.js',
   './app.js',
+  './ux-training.js',
+  './ux-training-chart.js',
+  './ux-training-impact.js',
   './ux-advanced.js',
   './ux-windage.js',
   './ux-reticle.js',

@@ -39,7 +39,7 @@
   <meta name="description" content="Offline-Flugbahnrechner für Lang- und Kurzwaffen: G1/G7-Ballistik, Coriolis, Spin Drift, Dichtehöhe, Drop-Kurve, Wind-Kompass, Hersteller-Referenzen, Waffenprofile und Schusslogbuch.">
 
   <!-- App-Version: wird von der Versions-Karte in den Einstellungen gelesen -->
-  <meta name="app-version" content="1.4.1">
+  <meta name="app-version" content="1.5.0">
   <meta name="application-name" content="Sniper Ballistik">
 
   <!-- PWA: Manifest + Theme. Standard ist Dark Mode, Farbe passt zu style.css -->
@@ -97,6 +97,12 @@
   <script src="ammo-db-long.js"></script>
   <script src="ammo-db-short.js"></script>
   <script src="app.js"></script>
+  <!-- Schulung (Physik-Isolation): Kern zuerst (window.UXTraining), dann die
+       beiden reinen Zeichen-Module. ux-reticle.js prueft beim Mount auf
+       window.UXTraining -> Reihenfolge vor ux-reticle.js erforderlich. -->
+  <script src="ux-training.js"></script>
+  <script src="ux-training-chart.js"></script>
+  <script src="ux-training-impact.js"></script>
   <!-- UX-Module: laden NACH app.js, mounten selbstständig (MutationObserver auf #app).
        ux-bluetooth.js erwartet #bt-settings-Platzhalter + runOnBoot/refresh aus app.js. -->
   <script src="ux-advanced.js"></script>

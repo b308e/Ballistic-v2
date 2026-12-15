@@ -12,10 +12,41 @@
 
   var KEY = 'sniperReticle.v2';
   var MIL_PER_MOA = 0.2908882086657216;
-  var DEF = { ret: 'mildot', mag: 10, ffp: true, dist: 0, target: 'ipsc', hCm: 45, mode: 'hold', wind: true, illum: true, sway: false, sceneOffsetMil: 0 };
+  var DEF = { ret: 'mildot', mag: 10, ffp: true, dist: 0, target: 'ipsc', hCm: 45, mode: 'hold', wind: true, illum: true, sway: false, sceneOffsetMil: 0, fx: '' };
   var S = JSON.parse(JSON.stringify(DEF));
   try { var p = JSON.parse(localStorage.getItem(KEY) || localStorage.getItem('sniperReticle.v1') || '{}'); for (var k in DEF) if (p[k] !== undefined) S[k] = p[k]; } catch (e) {}
   function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
+
+  // Schulungs-Modul (optional): Effekt-Isolation nur wenn window.UXTraining existiert.
+  var FX = [
+    { key: 'coriolis', de: 'Coriolis', en: 'Coriolis', color: '#4287f5' },
+    { key: 'eotvos', de: 'Eötvös', en: 'Eötvös', color: '#38d39f' },
+    { key: 'spin', de: 'Spin Drift', en: 'Spin drift', color: '#f5a524' },
+    { key: 'transsonic', de: 'Transsonik', en: 'Transsonic', color: '#9b59b6' },
+    { key: 'wind', de: 'Wind', en: 'Wind', color: '#22c3d8' },
+    { key: 'density', de: 'Dichte', en: 'Density', color: '#9db0c3' },
+    { key: 'slope', de: 'Neigung', en: 'Slope', color: '#e06c5a' }
+  ];
+  function fxDef(key) { for (var i = 0; i < FX.length; i++) if (FX[i].key === key) return FX[i]; return null; }
+  function fxName(def) { return L(def.de, def.en); }
+  function fxSelectHtml() {
+    if (!window.UXTraining) return '';
+    var opts = FX.map(function (f) { return '<option value="' + f.key + '">' + L(f.de, f.en) + '</option>'; }).join('');
+    return '<label class="field"><span class="field-label">' + L('Effekt isolieren', 'Isolate effect') + '</span><select class="input" id="rt-fx"><option value="">' + L('Alle (wie bisher)', 'All (as before)') + '</option>' + opts + '</select></label>';
+  }
+  function fxDeltaAt(key, distM) {
+    var tr = window.UXTraining;
+    if (!tr || !tr.lastResult || !tr.lastResult.effects) return null;
+    var eff = tr.lastResult.effects[key];
+    if (!eff || !Array.isArray(eff.deltas)) return null;
+    var best = null;
+    for (var i = 0; i < eff.deltas.length; i++) {
+      var r = eff.deltas[i];
+      if (isFinite(r.d) && r.d <= distM && (!best || r.d > best.d)) best = r;
+    }
+    if (!best) return null;
+    return { d: best.d, dDropCm: isFinite(best.dDropCm) ? best.dDropCm : 0, dWindCm: isFinite(best.dWindCm) ? best.dWindCm : 0 };
+  }
 
   function DE() { return (document.documentElement.lang || 'de').toLowerCase().indexOf('de') === 0; }
   function L(a, b) { return DE() ? a : b; }
@@ -88,6 +119,7 @@
       '<div class="field"><span class="field-label">' + L('Beleuchtung', 'Illumination') + '</span><span class="toggle-row" style="min-height:38px"><span class="hint" style="margin:0">' + L('Rotpunkt', 'Red dot') + '</span><span class="switch"><input type="checkbox" id="rt-illum"><span class="slider"></span></span></span></div>' +
       '<div class="field"><span class="field-label">' + L('Atem-Sway', 'Breathing sway') + '</span><span class="toggle-row" style="min-height:38px"><span class="hint" style="margin:0">' + L('Simulation', 'Simulation') + '</span><span class="switch"><input type="checkbox" id="rt-sway"><span class="slider"></span></span></span></div>' +
       '<label class="field"><span class="field-label">' + L('Szenenversatz (Mil)', 'Scene offset (Mil)') + ' <b id="rt-offv">0.0</b></span><input class="range" type="range" id="rt-offset" min="-10" max="10" step="0.5" value="0"></label>' +
+      fxSelectHtml() +
       '<div class="field"><span class="field-label">' + L('Aktionen', 'Actions') + '</span><div class="btn-row" style="margin:0"><button type="button" class="btn btn-small btn-primary" id="rt-export">PNG</button><button type="button" class="btn btn-small btn-ghost" id="rt-reset">Reset</button></div></div></div>' +
       '<p class="hint">' + L('Treffpunkt positiv = tief. Vor der Einschießdistanz liegt das Geschoss über der Visierlinie — dann zeigt der Haltepunkt nach unten.', 'Positive impact = low. Before zero the bullet is above the line of sight — the hold point then points downward.') + '</p>';
     sec.appendChild(c);
@@ -125,6 +157,7 @@
     else if (id === 'rt-illum') S.illum = ev.target.checked;
     else if (id === 'rt-sway') { S.sway = ev.target.checked; save(); loop(); return; }
     else if (id === 'rt-offset') { S.sceneOffsetMil = Math.max(-10, Math.min(10, num(v) || 0)); setText(document.getElementById('rt-offv'), S.sceneOffsetMil.toFixed(1)); }
+    else if (id === 'rt-fx') S.fx = v;
     else return;
     save(); draw();
   }
@@ -141,6 +174,7 @@
     setChk(c.querySelector('#rt-sway'), S.sway);
     setText(c.querySelector('#rt-magv'), S.mag + '×');
     setText(c.querySelector('#rt-offv'), (S.sceneOffsetMil || 0).toFixed(1));
+    if (window.UXTraining) setVal(c.querySelector('#rt-fx'), S.fx || '');
     c.querySelector('#rt-ffp').classList.toggle('active', S.ffp);
     c.querySelector('#rt-sfp').classList.toggle('active', !S.ffp);
     c.querySelector('#rt-hold').classList.toggle('active', S.mode === 'hold');
@@ -259,6 +293,29 @@
         ctx.beginPath(); ctx.arc(hx, hy, 9, 0, Math.PI * 2); ctx.stroke();
         label(L('HALTEPUNKT', 'HOLD'), cssVar('--amber', '#f5a524'), hx, hy);
       }
+      // Schulung: isolierter Effekt als Δ-Raute relativ zum Haltepunkt (bestehende Zeichnung unverändert).
+      if (window.UXTraining && S.fx && fxDef(S.fx) && sol.d > 0) {
+        var fxD = fxDef(S.fx);
+        var fxDelta = fxDeltaAt(S.fx, sol.d);
+        if (fxDelta) {
+          var fxDropMil = (fxDelta.dDropCm / 100) / sol.d * 1000;
+          var fxWindMil = (fxDelta.dWindCm / 100) / sol.d * 1000;
+          var fxHx = cx - sol.windMil * ppm, fxHy = cy - sol.dropMil * ppm + offPx;
+          var fxMx = fxHx + fxWindMil * ppm, fxMy = fxHy + fxDropMil * ppm;
+          var fxS = 7;
+          ctx.save();
+          ctx.shadowColor = fxD.color; ctx.shadowBlur = 10;
+          ctx.fillStyle = fxD.color; ctx.strokeStyle = fxD.color; ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(fxMx, fxMy - fxS); ctx.lineTo(fxMx + fxS, fxMy); ctx.lineTo(fxMx, fxMy + fxS); ctx.lineTo(fxMx - fxS, fxMy); ctx.closePath();
+          ctx.fill(); ctx.stroke(); ctx.shadowBlur = 0;
+          ctx.restore();
+          if (fxMx > cx - R && fxMx < cx + R && fxMy > cy - R && fxMy < cy + R) {
+            function fxNum(v) { return (v > 0 ? '+' : '') + v.toFixed(1); }
+            label('Δ ' + fxName(fxD) + ': ' + fxNum(fxDelta.dDropCm) + ' cm / ' + fxNum(fxDelta.dWindCm) + ' cm', fxD.color, fxMx, fxMy);
+          }
+        }
+      }
     }
     drawReticle(ctx, cx, cy, R, retPPM);
     ctx.restore();
@@ -360,5 +417,8 @@
   var root = document.getElementById('app');
   if (root) new MutationObserver(sched).observe(root, { childList: true, subtree: true });
   window.addEventListener('resize', function () { draw(); });
+  function onTrainingData() { if (!window.UXTraining) return; if (canvas && canvas.isConnected) draw(); else sched(); }
+  window.addEventListener('sniper:training-data', onTrainingData);
+  document.addEventListener('sniper:training-data', onTrainingData);
   sched();
 })();

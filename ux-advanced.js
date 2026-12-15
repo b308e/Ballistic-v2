@@ -205,7 +205,7 @@
   });
 
   /* --------------------------------------------------------- B) DROP-KURVE */
-  var chartState = { maxD: 0, unit: 'cm', grid: true, zero: true, refs: true, off: {}, effects: { master: false, coriolis: false, spin: false, eotvos: false } };
+  var chartState = { maxD: 0, unit: 'cm', grid: true, zero: true, refs: true, deltaMode: false, off: {}, effects: { master: false, coriolis: false, spin: false, eotvos: false } };
   var chartCanvas = null, chartRO = null;
   var PAL = [
     { key: 'A', c: '--amber', fb: '#f5a524', dash: [] },
@@ -222,6 +222,68 @@
     { key: 'spin', id: 'FX·SPIN', field: 'spinDriftCm', de: 'Spin Drift', en: 'Spin Drift', color: '#f5a524', dash: [5, 4], width: 1.4 },
     { key: 'eotvos', id: 'FX·EOT', field: 'eotvosCm', de: 'Eötvös', en: 'Eötvös', color: '#38d39f', dash: [5, 4], width: 1.4 }
   ];
+  /* Δ-Modus (Coder 3, optional): window.UXTraining.lastResult.effects[key].deltas
+     = Effekt-Lauf minus Baseline. Farben/Namen sind Vertrag, keine Solver-Aufrufe. */
+  var DELTA_EFFECT_DEFS = [
+    { key: 'coriolis', color: '#4287f5', de: 'Coriolis', en: 'Coriolis' },
+    { key: 'eotvos', color: '#38d39f', de: 'Eötvös', en: 'Eötvös' },
+    { key: 'spin', color: '#f5a524', de: 'Spin Drift', en: 'Spin Drift' },
+    { key: 'transsonic', color: '#9b59b6', de: 'Transsonik', en: 'Transsonic' },
+    { key: 'wind', color: '#22c3d8', de: 'Wind', en: 'Wind' },
+    { key: 'density', color: '#9db0c3', de: 'Dichte', en: 'Density' },
+    { key: 'slope', color: '#e06c5a', de: 'Hangneigung', en: 'Slope' }
+  ];
+  function deltaActive() { return !!(chartState.deltaMode && window.UXTraining); }
+  function deltaExagg() {
+    var sel = document.getElementById('tr-exagg');
+    if (sel) { var v = parseFloat(sel.value); if (isFinite(v) && v > 0) return v; }
+    return 10;
+  }
+  function fmtExagg(n) { return String(Math.round(n * 100) / 100); }
+  function trainingEffects() {
+    try {
+      var t = window.UXTraining; if (!t) return null;
+      var lr = t.lastResult;
+      if (typeof lr === 'function') { try { lr = lr(); } catch (e) { lr = null; } }
+      if (!lr || typeof lr !== 'object') return null;
+      return (lr.effects && typeof lr.effects === 'object') ? lr.effects : null;
+    } catch (e) { return null; }
+  }
+  function deltaSeriesFor(entry, field, exagg) {
+    var p = [], any = false;
+    (entry || []).forEach(function (r) {
+      if (!r || !isNum(r.d)) return;
+      if (isNum(r[field])) { p.push({ d: r.d, y: r[field] * exagg }); any = true; }
+      else p.push({ d: r.d, y: null });
+    });
+    if (!any) return [];
+    while (p.length && !isNum(p[0].y)) p.shift();
+    while (p.length && !isNum(p[p.length - 1].y)) p.pop();
+    return p.sort(function (a, b) { return a.d - b.d; });
+  }
+  function collectDeltaSeries() {
+    var effects = trainingEffects(); if (!effects) return [];
+    var exagg = deltaExagg(), out = [], known = {};
+    DELTA_EFFECT_DEFS.forEach(function (d) { known[d.key] = true; });
+    var defs = DELTA_EFFECT_DEFS.slice();
+    Object.keys(effects).forEach(function (k) {
+      if (known[k] || !effects[k]) return;
+      var pretty = k.charAt(0).toUpperCase() + k.slice(1);
+      defs.push({ key: k, color: '#9db0c3', de: pretty, en: pretty });
+    });
+    defs.forEach(function (fx) {
+      var entry = effects[fx.key];
+      var deltas = Array.isArray(entry) ? entry : (entry && Array.isArray(entry.deltas) ? entry.deltas : null);
+      if (!deltas || !deltas.length) return;
+      var name = L(fx.de, fx.en);
+      var dropPts = deltaSeriesFor(deltas, 'dDropCm', exagg);
+      if (dropPts.length) out.push({ id: 'dxdrop-' + fx.key, label: name + ' ΔDrop', color: fx.color, dash: [], width: 2, pts: dropPts, ref: false, delta: true, deltaKind: 'drop' });
+      var windPts = deltaSeriesFor(deltas, 'dWindCm', exagg);
+      if (windPts.length) out.push({ id: 'dxwind-' + fx.key, label: name + ' ΔWind', color: fx.color, dash: [6, 4], width: 1.8, pts: windPts, ref: false, delta: true, deltaKind: 'wind' });
+    });
+    return out;
+  }
+  function convSeriesY(s, p) { return (s && s.delta) ? p.y : convY(p.y, p.d); }
 
   function calcPoints(co) {
     if (!co || !Array.isArray(co.rows)) return [];
@@ -344,6 +406,7 @@
       '<button type="button" class="btn btn-small" id="ux-grid">' + L('Raster', 'Grid') + '</button>' +
       '<button type="button" class="btn btn-small" id="ux-zero">' + L('Nulllinie', 'Zero line') + '</button>' +
       '<button type="button" class="btn btn-small" id="ux-refs">' + L('DB-Referenz', 'DB reference') + '</button>' +
+      (window.UXTraining ? '<button type="button" class="btn btn-small" id="ux-delta-mode" aria-pressed="false">' + L('Δ-Effekte', 'Δ effects') + '</button>' : '') +
       '<label style="display:inline-flex;align-items:center;gap:4px;font-size:.78rem;color:var(--text-dim);cursor:pointer"><input type="checkbox" id="ux-fx-master" style="accent-color:var(--amber)">' + L('Effekt-Linien', 'Effect lines') + '</label>' +
       '<label style="display:inline-flex;align-items:center;gap:4px;font-size:.78rem;color:var(--text-dim);cursor:pointer"><input type="checkbox" id="ux-fx-coriolis" style="accent-color:#4287f5">Coriolis</label>' +
       '<label style="display:inline-flex;align-items:center;gap:4px;font-size:.78rem;color:var(--text-dim);cursor:pointer"><input type="checkbox" id="ux-fx-spin" style="accent-color:#f5a524">Spin Drift</label>' +
@@ -365,11 +428,30 @@
     drawChart();
   }
 
+  /* Δ-Button ggf. nachruesten, wenn UXTraining erst nach mountChart auftaucht.
+     Ohne UXTraining wird nie etwas gerendert (Altverhalten). */
+  function ensureDeltaButton() {
+    if (!window.UXTraining) return;
+    if (document.getElementById('ux-delta-mode')) { syncChartButtons(); return; }
+    var controls = document.querySelector('#ux-drop-chart .chart-controls'); if (!controls) return;
+    var btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'btn btn-small'; btn.id = 'ux-delta-mode';
+    btn.setAttribute('aria-pressed', String(!!chartState.deltaMode));
+    btn.textContent = L('Δ-Effekte', 'Δ effects');
+    var fxInp = document.getElementById('ux-fx-master');
+    var anchor = fxInp ? (fxInp.closest ? (fxInp.closest('label') || fxInp) : fxInp) : document.getElementById('ux-export');
+    if (anchor && anchor.parentElement === controls) controls.insertBefore(btn, anchor);
+    else controls.appendChild(btn);
+    syncChartButtons();
+  }
+
   function syncChartButtons() {
     var g = document.getElementById('ux-grid'), z = document.getElementById('ux-zero'), r = document.getElementById('ux-refs');
     if (g) g.classList.toggle('btn-primary', chartState.grid);
     if (z) z.classList.toggle('btn-primary', chartState.zero);
     if (r) r.classList.toggle('btn-primary', chartState.refs);
+    var dm = document.getElementById('ux-delta-mode');
+    if (dm) { dm.classList.toggle('btn-primary', deltaActive()); dm.setAttribute('aria-pressed', String(deltaActive())); }
     var fx = chartState.effects || {};
     function setChk(id, v) { var el = document.getElementById(id); if (el && el.checked !== !!v) el.checked = !!v; }
     setChk('ux-fx-master', fx.master); setChk('ux-fx-coriolis', fx.coriolis);
@@ -396,7 +478,10 @@
   }
   function dX(d) { return isImp() ? d / 0.9144 : d; }
   function xU() { return isImp() ? 'yd' : 'm'; }
-  function visible() { return collectSeries().filter(function (s) { return (s.ref && !chartState.refs) ? false : !chartState.off[s.id]; }); }
+  function visible() {
+    if (deltaActive()) return collectDeltaSeries().filter(function (s) { return !chartState.off[s.id]; });
+    return collectSeries().filter(function (s) { return (s.ref && !chartState.refs) ? false : !chartState.off[s.id]; });
+  }
 
   function drawChart(hoverD) {
     var cv = chartCanvas; if (!cv || !cv.isConnected) return;
@@ -408,13 +493,13 @@
     if (cv.height !== ph) cv.height = ph;
     var ctx = cv.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    var series = visible(), empty = document.getElementById('ux-empty');
+    var series = visible(), empty = document.getElementById('ux-empty'), isDelta = deltaActive();
     buildLegend();
     if (!series.length) {
       ctx.clearRect(0, 0, W, H);
       if (empty) {
         setHidden(empty, false);
-        setText(empty, window.SniperData ? L('Keine berechneten Werte – BC/V0 prüfen oder Laborierung wählen.', 'No computed values – check BC/V0 or select a load.') : L('app.js v2.1 erforderlich (SniperData fehlt).', 'app.js v2.1 required (SniperData missing).'));
+        setText(empty, isDelta ? L('Keine Δ-Effekt-Daten – erst Schulungslauf berechnen.', 'No Δ effect data – run a training calculation first.') : (window.SniperData ? L('Keine berechneten Werte – BC/V0 prüfen oder Laborierung wählen.', 'No computed values – check BC/V0 or select a load.') : L('app.js v2.1 erforderlich (SniperData fehlt).', 'app.js v2.1 required (SniperData missing).')));
       }
       return;
     }
@@ -422,7 +507,7 @@
     var maxD = chartState.maxD;
     if (!maxD) { series.forEach(function (s) { s.pts.forEach(function (p) { if (p.d > maxD) maxD = p.d; }); }); maxD = Math.max(100, Math.ceil(maxD / 100) * 100); }
     var yMin = 0, yMax = 0;
-    series.forEach(function (s) { s.pts.forEach(function (p) { if (p.d > maxD || !isNum(p.y)) return; var y = convY(p.y, p.d); if (y < yMin) yMin = y; if (y > yMax) yMax = y; }); });
+    series.forEach(function (s) { s.pts.forEach(function (p) { if (p.d > maxD || !isNum(p.y)) return; var y = convSeriesY(s, p); if (y < yMin) yMin = y; if (y > yMax) yMax = y; }); });
     if (yMin === yMax) { yMin -= 1; yMax += 1; }
     var pad = (yMax - yMin) * 0.12; yMin -= pad; yMax += pad;
     var PL = 54, PR = 14, PT = 14, PB = 28, iw = W - PL - PR, ih = H - PT - PB;
@@ -438,9 +523,15 @@
       var ys = niceStep((yMax - yMin) / 5);
       for (var y = Math.ceil(yMin / ys) * ys; y <= yMax; y += ys) { ctx.beginPath(); ctx.moveTo(PL, Y(y)); ctx.lineTo(PL + iw, Y(y)); ctx.stroke(); ctx.textAlign = 'right'; ctx.fillText(fmtY(y), PL - 6, Y(y) + 3); }
     }
-    if (chartState.zero && yMin < 0 && yMax > 0) {
+    if ((chartState.zero || isDelta) && yMin < 0 && yMax > 0) {
       ctx.strokeStyle = cZero; ctx.setLineDash([4, 4]); ctx.lineWidth = 1.2;
       ctx.beginPath(); ctx.moveTo(PL, Y(0)); ctx.lineTo(PL + iw, Y(0)); ctx.stroke(); ctx.setLineDash([]);
+    }
+    if (isDelta) {
+      /* Eigene Δ-Skala: yMin/yMax wurden nur aus den (ueberhoehten) Δ-Serien
+         abgeleitet (inkl. 0), keine cm->in/mil-Umrechnung via convY. */
+      ctx.fillStyle = cText; ctx.textAlign = 'left';
+      ctx.fillText('cm Δ (×' + fmtExagg(deltaExagg()) + ')', PL + 2, PT + 11);
     }
     series.forEach(function (s) {
       ctx.strokeStyle = s.color; ctx.lineWidth = s.width || 2.2; ctx.setLineDash(s.dash);
@@ -448,7 +539,7 @@
       var st = false;
       s.pts.forEach(function (p) {
         if (p.d > maxD || !isNum(p.y)) { st = false; return; }
-        var x = X(p.d), y = Y(convY(p.y, p.d));
+        var x = X(p.d), y = Y(convSeriesY(s, p));
         if (!st) { ctx.moveTo(x, y); st = true; } else ctx.lineTo(x, y);
       });
       ctx.stroke(); ctx.setLineDash([]);
@@ -458,10 +549,10 @@
       ctx.beginPath(); ctx.moveTo(X(hoverD), PT); ctx.lineTo(X(hoverD), PT + ih); ctx.stroke(); ctx.setLineDash([]);
       series.forEach(function (s) {
         var p = nearest(s.pts, hoverD, maxD); if (!p) return;
-        ctx.fillStyle = s.color; ctx.beginPath(); ctx.arc(X(p.d), Y(convY(p.y, p.d)), 4, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = s.color; ctx.beginPath(); ctx.arc(X(p.d), Y(convSeriesY(s, p)), 4, 0, Math.PI * 2); ctx.fill();
       });
     }
-    var bd = barrelDelta(series, maxD);
+    var bd = isDelta ? null : barrelDelta(series, maxD);
     if (bd) {
       var bx = X(bd.d), by = Y(convY(bd.y, bd.d));
       ctx.font = '700 10px ' + cssVar('--font-num', 'monospace'); ctx.fillStyle = BARREL_REF_COLOR;
@@ -476,15 +567,18 @@
   function nearest(pts, d, maxD) { var b = null, bd = Infinity; pts.forEach(function (p) { if (p.d > maxD || !isNum(p.y)) return; var f = Math.abs(p.d - d); if (f < bd) { bd = f; b = p; } }); return b; }
   function buildLegend() {
     var leg = document.getElementById('ux-legend'); if (!leg) return;
-    var all = collectSeries();
+    var isDelta = deltaActive();
+    var all = isDelta ? collectDeltaSeries() : collectSeries();
     var html = all.map(function (s) {
-      var off = chartState.off[s.id] || (s.ref && !chartState.refs);
-      var dot = (s.barrelRef || s.effect)
-        ? '<span class="legend-dot" style="background:transparent;border-top:3px dashed ' + s.color + ';height:0;border-radius:0;box-shadow:none"></span>'
-        : '<span class="legend-dot" style="background:' + s.color + ';box-shadow:0 0 8px ' + s.color + '55"></span>';
+      var off = chartState.off[s.id] || (!isDelta && s.ref && !chartState.refs);
+      var dot;
+      if (s.deltaKind === 'drop') dot = '<span class="legend-dot" style="background:transparent;border-top:3px solid ' + s.color + ';height:0;border-radius:0;box-shadow:none"></span>';
+      else if (s.deltaKind === 'wind') dot = '<span class="legend-dot" style="background:transparent;border-top:3px dashed ' + s.color + ';height:0;border-radius:0;box-shadow:none"></span>';
+      else if (s.barrelRef || s.effect) dot = '<span class="legend-dot" style="background:transparent;border-top:3px dashed ' + s.color + ';height:0;border-radius:0;box-shadow:none"></span>';
+      else dot = '<span class="legend-dot" style="background:' + s.color + ';box-shadow:0 0 8px ' + s.color + '55"></span>';
       return '<button type="button" class="legend-item' + (off ? ' off' : '') + '" data-series="' + s.id + '">' + dot + s.label + '</button>';
     }).join('');
-    if (all.some(function (s) { return s.id === 'A' || s.barrelRef || s.effect; })) {
+    if (!isDelta && all.some(function (s) { return s.id === 'A' || s.barrelRef || s.effect; })) {
       html += '<span class="legend-item" style="cursor:default;opacity:.8" title="' + L('Magnus und Spin Drift sind dieselbe physikalische Größe – eine Linie, keine zweite Kurve.', 'Magnus and spin drift are the same physical quantity – one line, no second curve.') + '">' + L('Magnus = Spin Drift (gleiche Größe, eine Linie)', 'Magnus = spin drift (same quantity, one line)') + '</span>';
     }
     setHTML(leg, html);
@@ -501,7 +595,7 @@
     var d = Math.round(frac * maxD);
     var rowsHtml = series.map(function (s) {
       var p = nearest(s.pts, d, maxD); if (!p) return '';
-      return '<div class="tip-row"><span><i style="background:' + s.color + '"></i>' + s.id + '</span><b>' + fmtY(convY(p.y, p.d)) + ' ' + chartState.unit + '</b></div>';
+      return '<div class="tip-row"><span><i style="background:' + s.color + '"></i>' + s.id + '</span><b>' + (s.delta ? fmtY(p.y) + ' cm Δ' : fmtY(convY(p.y, p.d)) + ' ' + chartState.unit) + '</b></div>';
     }).join('');
     if (tip) {
       setHTML(tip, '<div class="tip-title">' + Math.round(dX(d)) + ' ' + xU() + '</div>' + rowsHtml);
@@ -515,6 +609,7 @@
     if (!ev.target || !ev.target.id) return;
     if (ev.target.id === 'ux-maxd') { chartState.maxD = parseInt(ev.target.value, 10) || 0; drawChart(); }
     if (ev.target.id === 'ux-unit') { chartState.unit = ev.target.value; drawChart(); }
+    if (ev.target.id === 'tr-exagg' && deltaActive()) drawChart();
     if (ev.target.id.indexOf('ux-fx-') === 0) handleEffectToggle(ev.target);
   });
   document.addEventListener('click', function (ev) {
@@ -523,6 +618,10 @@
     if (t.id === 'ux-grid') { chartState.grid = !chartState.grid; syncChartButtons(); drawChart(); }
     if (t.id === 'ux-zero') { chartState.zero = !chartState.zero; syncChartButtons(); drawChart(); }
     if (t.id === 'ux-refs') { chartState.refs = !chartState.refs; syncChartButtons(); drawChart(); }
+    if (t.id === 'ux-delta-mode') {
+      if (!window.UXTraining) return;
+      chartState.deltaMode = !chartState.deltaMode; syncChartButtons(); drawChart();
+    }
     if (t.id === 'ux-export' && chartCanvas) {
       var a = document.createElement('a'); a.download = 'drop-kurve.png'; a.href = chartCanvas.toDataURL('image/png'); a.click();
       toast(L('Kurve als PNG exportiert.', 'Chart exported as PNG.'));
@@ -530,6 +629,17 @@
     var li = t.closest && t.closest('[data-series]');
     if (li) { var id = li.getAttribute('data-series'); chartState.off[id] = !chartState.off[id]; drawChart(); }
   });
+  /* Δ-Daten von Coder 3: nur zeichnen, keine Solver-Aufrufe. Gleiches Event
+     kann an document UND window ankommen (Bubbling) -> Objektidentitaet dedupt. */
+  var lastTrainingEvent = null;
+  function onTrainingData(ev) {
+    if (ev && ev === lastTrainingEvent) return;
+    lastTrainingEvent = ev || null;
+    ensureDeltaButton();
+    if (deltaActive()) drawChart();
+  }
+  window.addEventListener('sniper:training-data', onTrainingData);
+  document.addEventListener('sniper:training-data', onTrainingData);
 
   /* ------------------------------------------------------ C) SENSOR-OVERLAY */
   var sensor = null, orientHandler = null;
@@ -762,7 +872,7 @@
     if (busy || !allow()) return;
     busy = true;
     try {
-      mountWindDial(); mountChart(); mountSettings();
+      mountWindDial(); mountChart(); ensureDeltaButton(); mountSettings();
       if (chartCanvas && !chartCanvas.isConnected) chartCanvas = null;
       if (chartCanvas) drawChart();
     } finally { busy = false; }

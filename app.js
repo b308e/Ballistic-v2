@@ -46,7 +46,7 @@
   var I18N = {
     appTitle: ['Sniper Ballistik', 'Sniper Ballistics'],
     tagline: ['Offline-Flugbahnrechner · 4DOF', 'Offline trajectory calculator · 4DOF'],
-    navCalc: ['Rechner', 'Calculator'], navProfiles: ['Profile', 'Profiles'],
+    navCalc: ['Rechner', 'Calculator'], navTraining: ['Schulung', 'Training'], navProfiles: ['Profile', 'Profiles'],
     navLog: ['Logbuch', 'Logbook'], navSettings: ['Einstellungen', 'Settings'],
     lexicon: ['Lexikon', 'Lexicon'], theme: ['Design', 'Theme'],
     dark: ['Dunkel', 'Dark'], light: ['Hell', 'Light'],
@@ -634,7 +634,15 @@
       eotvos: !!state.env.enableEotvos && num(state.env.latitudeDeg) !== null,
       magnus: !!state.env.enableSpinDrift && canSg
     };
-    if (canSg) inputs.bulletLengthIn = lengthMm / 25.4;
+    /* Laenge immer mitgeben wenn bekannt (Engine berechnet daraus Sg);
+       magnus-Flag oben bleibt profil-abhaengig (canSg) — die Schulung
+       aktiviert Magnus isoliert und braucht die Laenge fuer die SG. */
+    if (lengthMm !== null) inputs.bulletLengthIn = lengthMm / 25.4;
+    /* Vertrag fuer UX-Module (z. B. Schulung): Snapshot der Engine-Inputs
+     * an calcOut haengen, damit SniperData.A/B.inputs verfuegbar ist.
+     * Flache Kopie vor dem Solve-Aufruf, damit weder solve4DOF noch
+     * Konsumenten die lokal an solve4DOF uebergebene Referenz veraendern. */
+    out.inputs = Object.assign({}, inputs);
 
     out.zeroM = zeroM;
     out.sightHeightCm = sightCm;
@@ -951,13 +959,14 @@
       '<main class="main">' +
       '<section class="section" id="sec-home"></section>' +
       '<section class="section" id="sec-calc"></section>' +
+      '<section class="section" id="sec-training"><div id="training-root"></div></section>' +
       '<section class="section" id="sec-profiles"></section>' +
       '<section class="section" id="sec-log"></section>' +
       '<section class="section" id="sec-settings"></section>' +
       '</main>' +
       '<div class="disclaimer-bar"><span>' + esc(t('disclaimer')) + '</span></div>' +
       '<nav class="bottomnav">' +
-      navBtn('home', '🎯', t('navHome')) + navBtn('calc', '⌖', t('navCalc')) + navBtn('profiles', '🗂', t('navProfiles')) +
+      navBtn('home', '🎯', t('navHome')) + navBtn('calc', '⌖', t('navCalc')) + navBtn('training', '🎓', t('navTraining')) + navBtn('profiles', '🗂', t('navProfiles')) +
       navBtn('log', '✎', t('navLog')) + navBtn('settings', '⚙', t('navSettings')) +
       '</nav>' +
       '<div id="modal-root"></div><div id="toast-root" aria-live="polite"></div>' +
@@ -977,7 +986,7 @@
     /* Startbildschirm bei jedem Aufruf frisch rendern (Profil/Wetter aktuell);
      * das Wind-Dial wird danach per MutationObserver von ux-advanced remountet. */
     if (sec === 'home') renderHomeSection();
-    ['home', 'calc', 'profiles', 'log', 'settings'].forEach(function (s) {
+    ['home', 'calc', 'training', 'profiles', 'log', 'settings'].forEach(function (s) {
       var el = document.getElementById('sec-' + s);
       if (el) el.classList.toggle('visible', s === sec);
     });
